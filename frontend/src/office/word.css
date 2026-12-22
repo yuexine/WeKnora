@@ -1,0 +1,8 @@
+.bot_msg .answer-toolbar:has(> .wk-docx) {opacity:1!important;visibility:visible!important;pointer-events:auto!important;flex-wrap:wrap}
+.bot_msg .answer-toolbar .wk-docx{display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;cursor:pointer;line-height:1.2;font-size:12px;font-family:inherit;font-weight:500;color:var(--td-brand-color,#176c4b);background:var(--td-bg-color-container,#fff);border:1px solid var(--td-component-stroke,#cbdbd2);border-radius:14px;min-width:92px;height:26px;padding:0 10px;transition:background-color .15s ease}
+.bot_msg .answer-toolbar .wk-docx::before{content:"";width:14px;height:14px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2v10m-4-4 4 4 4-4M3 12v5h14v-5' stroke='black' fill='none' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat}
+.bot_msg .answer-toolbar .wk-docx:hover{background:var(--td-brand-color-light,#e7f4ee);border-color:currentColor}
+.bot_msg .answer-toolbar .wk-docx:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.bot_msg .answer-toolbar .wk-docx:disabled{cursor:wait;opacity:.7}
+/* Keep the native artifact control unambiguous on turns that delivered files. */
+.bot_msg .answer-toolbar:has(> .answer-toolbar__artifact) > .wk-docx{display:none!important}
