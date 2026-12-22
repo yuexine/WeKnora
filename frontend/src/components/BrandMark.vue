@@ -20,11 +20,11 @@ const customName = computed(() => brand.value.system_name !== 'WeKnora')
 .wk-login-mark { max-width: min(360px,45vw); }
 .wk-login-mark img { width:120px; max-height:40px; }
 .wk-mark.named img { width:auto; max-width:40%; }
-.wk-mark span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:16px; font-weight:650; }
-.wk-login-mark span { font-size:20px; }
+.wk-mark span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--app-text-xl); font-weight:650; }
+.wk-login-mark span { font-size:var(--app-text-3xl); }
 .wk-mark .night, html[theme-mode="dark"] .wk-mark .normal { display:none; }
 html[theme-mode="dark"] .wk-mark .night { display:block; }
 html[theme-mode="dark"] .wk-mark img:not(.own) { filter:invert(1) hue-rotate(180deg); }
 .wk-mark img.own { filter:none !important; }
-@media (max-width: 640px) { .wk-login-mark { max-width:34vw; } .wk-login-mark img { width:88px } .wk-login-mark span { font-size:15px; } }
+@media (max-width: 640px) { .wk-login-mark { max-width:34vw; } .wk-login-mark img { width:88px } .wk-login-mark span { font-size:var(--app-text-lg); } }
 </style>

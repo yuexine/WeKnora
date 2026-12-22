@@ -66,3 +66,48 @@ BEGIN
 END $$;
 SQL
 echo "PASS: dry run, existing and new owner, local bindings, ignored viewer, preserved deletion"
+
+# Smoke-test the upstream v0.9.1 -> main delta in the same disposable database.
+# Only the columns referenced by migrations 138..147 are modeled here.
+query <<'SQL'
+CREATE TABLE agent_prompts (user_id VARCHAR(64), resolved_by VARCHAR(64));
+CREATE TABLE task_pending_ops (id BIGINT PRIMARY KEY, dedup_key VARCHAR(128));
+CREATE TABLE knowledge_processing_spans (knowledge_id VARCHAR(128), attempt INTEGER);
+CREATE TABLE knowledges (id VARCHAR(128) PRIMARY KEY);
+CREATE TABLE wiki_pages (id VARCHAR(36) PRIMARY KEY, knowledge_base_id VARCHAR(64),
+  folder_id VARCHAR(64), deleted_at TIMESTAMPTZ);
+INSERT INTO knowledge_processing_spans VALUES ('sample',1);
+INSERT INTO task_pending_ops VALUES (1,'synthetic key');
+INSERT INTO knowledges VALUES ('sample');
+INSERT INTO wiki_pages(id,knowledge_base_id) VALUES ('p','k');
+SQL
+applied=0
+for migration in ../../migrations/versioned/00013[89]_*.up.sql ../../migrations/versioned/00014[0-7]_*.up.sql; do
+  query < "$migration"
+  applied=$((applied+1))
+done
+[ "$applied" -eq 10 ]
+query <<'SQL'
+INSERT INTO tenants(id) VALUES (6);
+INSERT INTO tenant_members VALUES (6,'post-migration','owner','active');
+UPDATE knowledge_processing_spans SET attempt=2;
+UPDATE task_pending_ops SET dedup_key=repeat('x', 512);
+INSERT INTO wiki_ingest_map_steps VALUES (1,2,'sample','test');
+INSERT INTO wiki_ingest_page_progress(pending_op_id,slug,applied) VALUES (1,'sample',true);
+INSERT INTO wiki_page_contributions VALUES ('p','sample','note','[]');
+UPDATE wiki_pages SET deleted_at=now() WHERE id='p';
+DELETE FROM task_pending_ops WHERE id=1;
+DO $$
+BEGIN
+ IF EXISTS(SELECT 1 FROM wiki_page_contributions)
+ OR EXISTS(SELECT 1 FROM wiki_ingest_map_steps)
+ OR EXISTS(SELECT 1 FROM wiki_ingest_page_progress)
+ OR (SELECT count(*) FROM custom_agents WHERE tenant_id=6 AND deleted_at IS NULL)<>7
+ OR (SELECT count(*) FROM wk_defaults.spaces WHERE tenant_id IN (2,3,6))<>3
+ OR EXISTS(SELECT 1 FROM custom_agents WHERE tenant_id=3 AND name='Python 代码助手' AND deleted_at IS NULL)
+ OR EXISTS(SELECT 1 FROM model_governance)
+ OR EXISTS(SELECT 1 FROM session_secrets)
+ THEN RAISE EXCEPTION 'post-migration invariant failed'; END IF;
+END $$;
+SQL
+echo "PASS: ten upstream migrations, cleanup triggers, workspace provisioning after upgrade"

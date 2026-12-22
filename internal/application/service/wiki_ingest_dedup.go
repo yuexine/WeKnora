@@ -296,6 +296,11 @@ func (s *wikiIngestService) claimWikiIdentitySlug(
 		return proposedSlug
 	}
 
+	if batchCtx != nil {
+		if frozen := batchCtx.frozenIdentityClaims[pageType+"\x00"+identity]; frozen != "" {
+			return frozen
+		}
+	}
 	claim := proposedSlug
 	usedRedis := false
 	claimKey := wikiIdentityClaimPrefix + kbID + ":" + pageType + ":" + identity
@@ -304,7 +309,7 @@ func (s *wikiIngestService) claimWikiIdentitySlug(
 		if authoritative {
 			authArg = "1"
 		}
-		ttlSec := int64(wikiIdentityClaimTTL / time.Second)
+		ttlSec := int64(wikiProtectionLifetime() / time.Second)
 		if ttlSec < 1 {
 			ttlSec = 1
 		}

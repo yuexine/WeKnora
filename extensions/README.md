@@ -1,12 +1,12 @@
 # WeKnora 定制版维护指南
 
-本分支 `custom/v0.9.1` 基于 Tencent/WeKnora 官方 [v0.9.1](https://github.com/Tencent/WeKnora/tree/v0.9.1)，对应提交 `71c32af9273482e0dad013d0e3bea2f4d719516c`。定制功能按模块维护，`main` 留给上游同步。仓库只保存源码、依赖声明和合成测试。部署使用的模型地址、证书、凭据、模板、用户数据、技能包和镜像均由运行环境单独管理。
+本分支 `custom/v0.9.1` 基于 Tencent/WeKnora 官方 [v0.9.1](https://github.com/Tencent/WeKnora/tree/v0.9.1)，对应提交 `71c32af9273482e0dad013d0e3bea2f4d719516c`。已合并 [腾讯主分支 291ca9f](https://github.com/Tencent/WeKnora/commit/291ca9f57b02317636063ce4cb7bcaf701b6af20) 的未发布更新。参见[更新内容与验证记录](upstream-2026-12-22.md)。定制功能按模块维护，`main` 留给上游同步。仓库只保存源码、依赖声明和合成测试。部署使用的模型地址、证书、凭据、模板、用户数据、技能包和镜像均由运行环境单独管理。
 
 ## 代码位置
 
 | 模块 | 入口 | 主要行为 |
 | --- | --- | --- |
-| Wiki | [任务时间预算](../internal/types/wiki_timeout.go) | 新的 Wiki 单次摄取任务最长 6 小时，认领失效延后至 6.5 小时，身份锁和删除标记保留 7 小时。已入队任务和独立的最终处理时限不变 |
+| Wiki | [任务时间预算](../internal/types/wiki_timeout.go) | Wiki 单次摄取默认 6 小时，默认认领期 6.5 小时，身份锁和删除标记至少保留 7 小时。已入队任务和独立的最终处理时限不变 |
 | 对话表格 | [表格修复](../frontend/src/utils/repairChatTables.ts) | 仅修正可确定列数的 Markdown 分隔行，覆盖流式输出、历史对话和导出。保留原始消息、代码块和有歧义的数据行 |
 | 模型与文档 | [输入组件](../frontend/src/components/Input-field.vue) 和 [知识库编辑器](../frontend/src/views/knowledge/KnowledgeBaseEditorModal.vue) | 优先选用工作空间和助手配置，允许用户重新选择。按编译参数为新建文档库启用图像、OCR 和语音识别 |
 | 模型调度 | [router](router/) | 区分交互与后台请求，自动选择三个推理通道，控制并发并对明确的限流响应退避 |
@@ -32,6 +32,8 @@ extensions/workspaces/test.sh
 ```
 
 Office 测试使用临时目录。如果默认字体不存在，设定 `WKOFFICE_FONT` 为可用中文 TTF 或 TTC 路径才能一并测试 PDF。空间测试使用已经缓存在本机的 `postgres:18-alpine`，创建不联网、不映射端口的临时数据库，退出时清理。
+
+浏览器回归需先设置 BROWSERSKILL_TEST_CHROMIUM 和 BROWSERSKILL_TEST_PLAYWRIGHT，分别指向 Chromium 可执行文件和 Playwright 模块入口。在 frontend 目录运行 `node --test --test-concurrency=1 src/office/export.browser.test.mjs src/views/chat/components/BrowserTaskPreview.browser.test.mjs`。
 
 ## 接入现有部署
 
