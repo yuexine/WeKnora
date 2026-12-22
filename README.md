@@ -1,3 +1,5 @@
+**Custom branch · v0.9.1** [Customization and maintenance guide (中文)](extensions/README.md)
+
 <p align="center">
   <a href="https://weknora.weixin.qq.com">
     <picture>

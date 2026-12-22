@@ -1,0 +1,57 @@
+# WeKnora 定制版维护指南
+
+本分支 `custom/v0.9.1` 基于 Tencent/WeKnora 官方 [v0.9.1](https://github.com/Tencent/WeKnora/tree/v0.9.1)，对应提交 `71c32af9273482e0dad013d0e3bea2f4d719516c`。定制功能按模块维护，`main` 留给上游同步。仓库只保存源码、依赖声明和合成测试。部署使用的模型地址、证书、凭据、模板、用户数据、技能包和镜像均由运行环境单独管理。
+
+## 代码位置
+
+| 模块 | 入口 | 主要行为 |
+| --- | --- | --- |
+| Wiki | [任务时间预算](../internal/types/wiki_timeout.go) | 新的 Wiki 单次摄取任务最长 6 小时，认领失效延后至 6.5 小时，身份锁和删除标记保留 7 小时。已入队任务和独立的最终处理时限不变 |
+| 对话表格 | [表格修复](../frontend/src/utils/repairChatTables.ts) | 仅修正可确定列数的 Markdown 分隔行，覆盖流式输出、历史对话和导出。保留原始消息、代码块和有歧义的数据行 |
+| 模型与文档 | [输入组件](../frontend/src/components/Input-field.vue) 和 [知识库编辑器](../frontend/src/views/knowledge/KnowledgeBaseEditorModal.vue) | 优先选用工作空间和助手配置，允许用户重新选择。按编译参数为新建文档库启用图像、OCR 和语音识别 |
+| 模型调度 | [router](router/) | 区分交互与后台请求，自动选择三个推理通道，控制并发并对明确的限流响应退避 |
+| Office | [前端](../frontend/src/office/) 和 [沙箱模块](office/wkoffice.py) | 直接下载当前回答的 Word 文件，明确要求生成文件时切到智能推理，沙箱可生成 DOCX、XLSX、PPTX、PDF |
+| 品牌设置 | [branding](branding/) | 管理员设置系统名称、图标和不同主题的标志。独立服务验证权限和图片格式 |
+| 空间继承 | [workspaces](workspaces/README.md) | 审核模板后一次性初始化，创建本空间的助手、工具和沙箱引用，可选分发独立 PPT 技能副本 |
+
+## 本地验证
+
+在仓库根目录操作。前端使用 Node.js 24 和 npm，Go 后端沿用上游依赖和 Linux 编译环境，扩展调度器只需要 Go 1.23 或更新版本。
+
+```sh
+(cd frontend && npm ci && npm run build)
+(cd frontend && node --import tsx --test src/config/settingsAccess.test.ts src/config/settingsRoute.test.ts src/views/settings/settingsNavigation.test.ts src/views/knowledge/KnowledgeBaseEditorModal.test.mjs src/utils/modelDefaults.test.ts src/utils/chatMarkdownRenderer.test.ts src/utils/repairChatTables.test.ts src/components/Input-field.*.test.ts src/components/Input-field.{agentMode,focus,agent-switch}.test.mjs src/office/route.test.js)
+(cd extensions/router && go test -count=1 ./...)
+go test -count=1 -run 'TestWikiSixHourEnvelope|TestRecoverPendingWikiTasks|TestScheduleFollowUp|TestWikiFinalizeEnqueueHasIndependentBudget' ./internal/application/service ./internal/container
+
+python3 -m venv extensions/.venv
+extensions/.venv/bin/python -m pip install -r extensions/office/requirements.txt -r extensions/branding/requirements.txt
+extensions/.venv/bin/python extensions/branding/test_branding.py
+extensions/.venv/bin/python extensions/office/test_office.py
+extensions/workspaces/test.sh
+```
+
+Office 测试使用临时目录。如果默认字体不存在，设定 `WKOFFICE_FONT` 为可用中文 TTF 或 TTC 路径才能一并测试 PDF。空间测试使用已经缓存在本机的 `postgres:18-alpine`，创建不联网、不映射端口的临时数据库，退出时清理。
+
+## 接入现有部署
+
+1. **编译前端。** 需要新文档库默认使用图像理解、SmartOCR、PaddleOCR 和语音模型时，在 Vite 构建时设置 `VITE_DEFAULT_DOCUMENT_OCR=true` 和 `VITE_DEFAULT_DOCUMENT_ASR=true`。先确认服务端已有对应默认模型及解析引擎。Word 按钮和请求切换已经随前端编译，迁移时移除旧的网页注入脚本，避免绑定两次。
+2. **接入调度器。** 从 `extensions/router` 分别编译 `./interactive`、`./dispatch`、`./router` 和 `./vision-queue`，例如 `go build -o /tmp/weknora-router ./router`。每个进程在自己的网络命名空间监听 8787，提供 `/health`，不要直接暴露给公网。交互和后台入口共用 router。Qwen 请求经 vision-queue 排队，其他通道经 TLS 发往兼容网关。legacy-policy 保留供旧入口使用。WeKnora 中配置入口的 `/v1` 地址和 `wk-auto` 模型别名。各服务的配置见下表。
+3. **配置 Office 沙箱。** 在构建镜像时安装 [Python 依赖](office/requirements.txt)，将 `wkoffice.py` 放到 Python 导入路径，提供中文字体和可写的 `/workspace/output`。沙箱按会话隔离并关闭网络。配置具备文件处理权限的智能推理助手，授权其使用 shell_exec 和输出目录。调用示例为 `from wkoffice import deliver`，然后执行 `deliver('示例', ['docx', 'xlsx', 'pptx', 'pdf'], columns=['品种', '数目'], rows=[['画纸', 2]], sum_columns=['数目'])`。
+4. **配置品牌服务。** [install.sql](branding/install.sql) 需要 psql 变量 `brand_password`。从私有凭据源传入，不要写入仓库或命令历史。数据库角色是 `wk_brand_api`，数据库名为 `weknora`。在独立 Python 环境提供 `PGHOST` 和 `WK_BRAND_DB`，保证服务能访问 WeKnora 后端的 `app:8080`。在 `extensions/branding` 运行 `uvicorn app:api --host 0.0.0.0 --port 8765 --no-access-log`，只在容器内部网络监听。挂载可写的 `/data/files/branding`，把同源的 `/api/v1/branding`、其 `/assets/` 子路径和 `/api/v1/system/admin/branding` 转发到该服务，保留认证头。
+5. **启用空间模板。** 按[空间继承部署说明](workspaces/README.md)先在测试库演练。已运行定制触发器的旧环境应先核对数据库对象名和模板版本，避免安装两套触发器。
+
+| 环境变量 | 用途 |
+| --- | --- |
+| `WK_MODEL_QWEN`、`WK_MODEL_GLM`、`WK_MODEL_DEEPSEEK` | 在各进程中一致设置实际模型 ID，默认是用于合成测试的 qwen、glm、deepseek |
+| `WK_ROUTER_URL` | 调度入口到共享队列的服务源地址，默认 `http://router:8787` |
+| `WK_VISION_QUEUE_URL` | 到视觉队列的服务源地址，默认 `http://vision-queue:8787` |
+| `WK_GATEWAY_URL`、`WK_GATEWAY_CA` | 共享队列和视觉队列的 HTTPS 网关源地址及信任证书文件。网关地址为必填，证书路径默认为 `/gateway-ca.crt` |
+
+源地址只填协议、域名和可选端口，不含 `/v1`。调度器向受信任的上游转发请求携带的 Bearer 凭据，网关需兼容现有的 `sk-` 前缀认证方式。单元测试只使用回环模拟服务。
+
+## 升级和回退
+
+- 保留 `origin` 指向个人 fork，`upstream` 指向腾讯官方仓库。拉取上游标签后在新分支准备升级，保留当前可回退的版本。
+- 检查表格渲染、文档表单、Wiki 任务超时、数据库列和工具接口的上游变化。按模块移植仍有必要的提交，复测再合并。避免直接向上游同步分支强推。
+- 公开分支不会自动部署。升级前另行备份数据库和当前镜像版本。在隔离环境验证后再安排切换。回退应用时还应核对数据库触发器、外部进程和前端资源的兼容性。

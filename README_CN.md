@@ -1,3 +1,5 @@
+**定制维护分支 · v0.9.1** [功能清单、配置及升级指南](extensions/README.md)
+
 <p align="center">
   <a href="https://weknora.weixin.qq.com">
     <picture>
