@@ -1,3 +1,4 @@
+import { repairChatTables } from './repairChatTables'
 import { Marked, marked, type Renderer, type Token, type MarkedExtension } from 'marked'
 import markedKatex from 'marked-katex-extension'
 import type { Tokens } from 'marked'
@@ -502,9 +503,10 @@ export function renderChatMarkdown(rawMarkdown: unknown, options: RenderChatMark
 
   configureMarkedForChatMarkdown()
 
+  const tableText = repairChatTables(rawText, Boolean(options.streaming))
   const streamingSafeText = options.streaming
-    ? stripStreamingMarkerLines(rawText)
-    : rawText
+    ? stripStreamingMarkerLines(tableText)
+    : tableText
   const imageContextSafeText = normalizeLegacyImageContextMarkup(
     streamingSafeText,
     Boolean(options.streaming),
