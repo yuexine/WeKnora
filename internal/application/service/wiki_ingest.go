@@ -51,11 +51,11 @@ const (
 	//
 	// wikiClaimStaleAfter is how long a claimed-but-undrained ingest row
 	// waits before another worker may re-claim it. It MUST exceed the asynq
-	// task Timeout for wiki:ingest (60m) so a still-running batch's rows are
+	// task Timeout for wiki:ingest (6h) so a still-running batch's rows are
 	// never stolen mid-flight — only genuinely crashed/abandoned claims are
 	// recovered. This preserves the pre-claim crash behaviour where a dead
 	// batch's undeleted rows were simply re-peeked by the next trigger.
-	wikiClaimStaleAfter = 90 * time.Minute
+	wikiClaimStaleAfter = types.WikiIngestTimeout + 30*time.Minute
 
 	// wikiSlugLockPrefix guards read-modify-write on a single shared wiki
 	// page (entity/concept/summary/index) so two concurrent batches for the
@@ -69,7 +69,7 @@ const (
 	// different keys. A short-lived identity claim makes both batches use
 	// the same slug before summaries and page updates are materialized.
 	wikiIdentityClaimPrefix = "wiki:identity:"
-	wikiIdentityClaimTTL    = 2 * time.Hour
+	wikiIdentityClaimTTL    = types.WikiIngestTimeout + time.Hour
 	// wikiIdentityClaimScript atomically GET-or-SET (or overwrite when
 	// ARGV[3] is "1"). A valid existing slug wins and has its TTL refreshed.
 	// Missing or corrupt values are replaced so callers cannot diverge on a
@@ -172,7 +172,7 @@ return proposed
 
 	// wikiDeletedTTL bounds how long we remember a deletion. Must comfortably
 	// exceed the longest plausible ingest run (LLM extraction + reduce).
-	wikiDeletedTTL = 1 * time.Hour
+	wikiDeletedTTL = types.WikiIngestTimeout + time.Hour
 
 	// wikiLLMMaxAttempts is the total attempt count (initial + retries) for
 	// every LLM call routed through generateWithTemplate. 3 was chosen to
@@ -636,7 +636,7 @@ func enqueueWikiIngestTrigger(
 	t := asynq.NewTask(types.TypeWikiIngest, triggerBytes,
 		asynq.Queue(types.QueueWiki),
 		asynq.MaxRetry(wikiIngestMaxRetry),
-		asynq.Timeout(60*time.Minute),
+		asynq.Timeout(types.WikiIngestTimeout),
 		asynq.ProcessIn(wikiIngestDelay),
 	)
 	if _, err := task.Enqueue(t); err != nil {
@@ -707,7 +707,7 @@ func enqueueWikiRetract(
 	t := asynq.NewTask(types.TypeWikiIngest, triggerBytes,
 		asynq.Queue(types.QueueWiki),
 		asynq.MaxRetry(wikiIngestMaxRetry),
-		asynq.Timeout(60*time.Minute),
+		asynq.Timeout(types.WikiIngestTimeout),
 		asynq.ProcessIn(5*time.Second), // Retract can trigger the batch quickly
 	)
 	if _, err := task.Enqueue(t); err != nil {
@@ -1142,7 +1142,7 @@ func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload Wik
 	t := asynq.NewTask(types.TypeWikiIngest, b,
 		asynq.Queue(types.QueueWiki),
 		asynq.MaxRetry(wikiIngestMaxRetry),
-		asynq.Timeout(60*time.Minute),
+		asynq.Timeout(types.WikiIngestTimeout),
 		asynq.ProcessIn(wikiInflightBackoff),
 		asynq.TaskID("wiki-ingest-capped-"+payload.KnowledgeBaseID),
 	)
@@ -1184,7 +1184,7 @@ func (s *wikiIngestService) scheduleStaleClaimRecheck(ctx context.Context, paylo
 	t := asynq.NewTask(types.TypeWikiIngest, b,
 		asynq.Queue(types.QueueWiki),
 		asynq.MaxRetry(wikiIngestMaxRetry),
-		asynq.Timeout(60*time.Minute),
+		asynq.Timeout(types.WikiIngestTimeout),
 		asynq.ProcessIn(wikiClaimStaleAfter+wikiFollowUpDelay),
 		asynq.TaskID("wiki-ingest-recheck-"+payload.KnowledgeBaseID),
 	)
