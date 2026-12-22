@@ -1121,11 +1121,13 @@ const enabledAgents = computed(() =>
 // scoping is removed on write so other readers cannot resurrect it.
 const LAST_CHAT_MODEL_LEGACY_KEY = 'weknora_last_chat_model_id'
 
-const readLastChatModelID = (): string => loadPreference('last_chat_model') || ''
+const readLastChatModelID = (): string =>
+  loadPreference('workspace_model_choice_v1') === '1' ? (loadPreference('last_chat_model') || '') : ''
 
 const writeLastChatModelID = (id: string) => {
   if (id) {
     savePreference('last_chat_model', id)
+    savePreference('workspace_model_choice_v1', '1')
   } else {
     safeRemoveItem(userKey('last_chat_model'))
   }
@@ -1177,7 +1179,11 @@ const ensureModelSelection = () => {
     return;
   }
   if (availableModels.value.length > 0) {
-    selectedModelId.value = availableModels.value[0].id || '';
+    const available = availableModels.value.filter(m => m.status === 'active')
+    const preferred = available.find(m => m.id === agentModelId.value)
+      || available.find(m => m.default_for?.includes('KnowledgeQA'))
+      || available.find(m => m.is_default)
+    selectedModelId.value = preferred?.id || available[0]?.id || '';
   }
 };
 

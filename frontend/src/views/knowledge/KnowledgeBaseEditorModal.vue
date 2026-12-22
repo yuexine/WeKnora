@@ -1617,7 +1617,8 @@ const buildSubmitData = () => {
   }
 
   // 添加ASR语音识别配置
-  data.asr_config = {
+  data.asr_config = editorMode.value === 'create' && formData.value.type === 'faq'
+    ? { enabled:false, model_id:'', language:'' } : {
     enabled: formData.value.asrConfig?.enabled || false,
     model_id: formData.value.asrConfig?.enabled
       ? (formData.value.asrConfig?.modelId || '')
@@ -1985,6 +1986,21 @@ watch(() => props.visible, async (newVal) => {
       formData.value.storageProvider = tenantDefaultStorageProvider.value
       hasFiles.value = false
       applyDefaultModelsIfEmpty()
+      // Creation defaults only. Never change existing indexes, FAQ forms or subsequent user edits.
+      if (props.mode === 'create' && !props.kbId && formData.value.type === 'document'
+          && import.meta.env.VITE_DEFAULT_DOCUMENT_OCR === 'true'
+          && formData.value.multimodalConfig.vllmModelId) {
+        formData.value.multimodalConfig.enabled = true
+        formData.value.multimodalConfig.descriptionLanguage = 'Chinese'
+        formData.value.chunkingConfig.parserEngineRules = [{ file_types: ['pdf'], engine: 'paddleocr_vl' }]
+        onPipelineChange(IMAGE_PIPELINE_SMARTOCR)
+        formData.value.imagePipelineParams = { 'smartocr.ocr_on_unobserved': true }
+      }
+      if (props.mode === 'create' && !props.kbId && formData.value.type === 'document'
+          && import.meta.env.VITE_DEFAULT_DOCUMENT_ASR === 'true'
+          && formData.value.asrConfig.modelId) {
+        formData.value.asrConfig.enabled = true
+      }
       loading.value = false
       modalShell.markClean()
     }
