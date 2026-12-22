@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { startBranding } from '@/branding'
+startBranding()
 import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'

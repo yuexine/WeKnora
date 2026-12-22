@@ -634,7 +634,7 @@ async function loadSettings() {
   loading.value = true
   try {
     const list = await listSystemSettings()
-    settings.value = list
+    settings.value = list.filter(row => !row.key.startsWith('branding.'))
     // Reset edit values to the canonical state on every load — no
     // partial drafts survive a refresh, which avoids the "I came back
     // and my unsaved edits look saved" trap.
