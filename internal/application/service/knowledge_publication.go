@@ -147,11 +147,20 @@ func postProcessPayload(ctx context.Context, k *types.Knowledge) ([]byte, error)
 	return json.Marshal(payload)
 }
 
+func postProcessID(id, generation int64) string {
+	return fmt.Sprintf("knowledge:post:%d:%d", id, generation)
+}
+
+func imageID(id, generation int64) string {
+	return fmt.Sprintf("knowledge:image:%d:%d", id, generation)
+}
+
 func dispatchPostProcess(queue interfaces.TaskEnqueuer, op *types.TaskPendingOp) error {
-	opts := append(
-		knowledgePostProcessTaskOptions(),
-		asynq.TaskID(fmt.Sprintf("knowledge:post:%d:%d", op.ID, op.ClaimEpoch)),
-	)
+	return enqueuePostProcess(queue, op, postProcessID(op.ID, op.ClaimEpoch))
+}
+
+func enqueuePostProcess(queue interfaces.TaskEnqueuer, op *types.TaskPendingOp, id string) error {
+	opts := append(knowledgePostProcessTaskOptions(), asynq.TaskID(id))
 	_, err := queue.Enqueue(asynq.NewTask(types.TypeKnowledgePostProcess, op.Payload, opts...))
 	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
 		return nil
@@ -160,6 +169,10 @@ func dispatchPostProcess(queue interfaces.TaskEnqueuer, op *types.TaskPendingOp)
 }
 
 func dispatchImage(queue interfaces.TaskEnqueuer, op *types.TaskPendingOp) error {
+	return enqueueImage(queue, op, imageID(op.ID, op.ClaimEpoch))
+}
+
+func enqueueImage(queue interfaces.TaskEnqueuer, op *types.TaskPendingOp, id string) error {
 	var p types.ImageMultimodalPayload
 	if err := json.Unmarshal(op.Payload, &p); err != nil {
 		return err
@@ -174,18 +187,71 @@ func dispatchImage(queue interfaces.TaskEnqueuer, op *types.TaskPendingOp) error
 		types.TypeImageMultimodal,
 		data,
 		asynq.Queue(types.QueueMultimodal),
-		asynq.TaskID(
-			fmt.Sprintf("knowledge:image:%d:%d", op.ID, op.ClaimEpoch),
-		),
+		asynq.TaskID(id),
 		asynq.MaxRetry(maxImageRetries),
 		asynq.Timeout(30*time.Minute),
 	))
+	if errors.Is(err, asynq.ErrTaskIDConflict) || errors.Is(err, asynq.ErrDuplicateTask) {
+		return nil
+	}
 	return err
 }
 
+// replayDeliveryID returns an empty ID when no delivery is needed. A database
+// lease expiring does not imply that the broker has lost the original task.
+func (h *HousekeepingService) replayDeliveryID(ctx context.Context, op types.TaskPendingOp) (string, error) {
+	if op.Op == "await_images" {
+		return "", nil
+	}
+	queue, taskID := types.QueuePostProcess, postProcessID
+	if op.TaskType == types.TypeImageMultimodal {
+		queue, taskID = types.QueueMultimodal, imageID
+	}
+	// Reuse the initial ID so a delayed producer races on the same broker key.
+	replacement := taskID(op.ID, 0)
+	inspector, ok := h.inspector.(interfaces.RuntimeTaskInspector)
+	if !ok {
+		if _, redisBacked := h.task.(*asynq.Client); redisBacked {
+			return "", errors.New("cannot inspect durable handoff queue")
+		}
+		// Lite reserves the task ID across execution and retries and has no archive.
+		return replacement, nil
+	}
+	// Older releases used a new suffix per sweep. StartImage and ReleaseImage
+	// also advance the epoch while Asynq retries keep the same delivery ID.
+	// Probe exact IDs, starting with the common :0, never scan the queue.
+	for generation := int64(0); generation <= op.ClaimEpoch; generation++ {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		task, supported, err := inspector.GetRuntimeTask(ctx, queue, taskID(op.ID, generation))
+		switch {
+		case errors.Is(err, asynq.ErrQueueNotFound):
+			return replacement, nil
+		case errors.Is(err, asynq.ErrTaskNotFound):
+			continue
+		case err != nil:
+			return "", err
+		case !supported || task == nil:
+			return "", errors.New("handoff task state unavailable")
+		}
+		switch task.State {
+		case types.RuntimeTaskPending, types.RuntimeTaskActive, types.RuntimeTaskRetry, types.RuntimeTaskScheduled:
+			return "", nil
+		case types.RuntimeTaskArchived, types.RuntimeTaskCompleted:
+			// Redis retains terminal IDs. Only bypass a reserved base ID.
+			if generation == 0 {
+				replacement = taskID(op.ID, op.ClaimEpoch+1)
+			}
+		default:
+			return "", fmt.Errorf("unknown handoff task state %q", task.State)
+		}
+	}
+	return replacement, nil
+}
+
 // rearmPostProcess leases only a bounded batch. A crash after claiming a row
-// delays the next attempt by one lease. Each lease gets a fresh task ID
-// because Redis keeps archived IDs reserved. The consumer fences the DB transition.
+// delays the next attempt by one lease. The consumer fences the DB transition.
 func (h *HousekeepingService) rearmPostProcess(ctx context.Context) {
 	if h.task == nil {
 		return
@@ -218,16 +284,23 @@ func (h *HousekeepingService) replayPostProcess(
 	lease time.Duration,
 ) error {
 	db := h.db.WithContext(ctx)
+	deliveryID, inspectErr := h.replayDeliveryID(ctx, op)
+	// Rotate live and uninspectable rows out of the first 100 without
+	// invalidating a waiting delivery or extending the worker start deadline.
+	updates := map[string]any{"claimed_at": now}
+	if deliveryID != "" {
+		updates["claim_epoch"] = op.ClaimEpoch + 1
+	}
 	claim := db.Model(&types.TaskPendingOp{}).
 		Where("id = ? AND claim_epoch = ? AND op = ?", op.ID, op.ClaimEpoch, op.Op).
 		Where("claimed_at IS NULL OR claimed_at < ?", now.Add(-lease)).
-		UpdateColumns(map[string]any{
-			"claimed_at": now, "claim_epoch": op.ClaimEpoch + 1,
-		})
+		UpdateColumns(updates)
 	if claim.Error != nil || claim.RowsAffected == 0 {
 		return claim.Error
 	}
-	op.ClaimEpoch++
+	if deliveryID != "" {
+		op.ClaimEpoch++
+	}
 	var p types.KnowledgePostProcessPayload
 	if err := json.Unmarshal(op.Payload, &p); err != nil {
 		return err
@@ -249,13 +322,13 @@ func (h *HousekeepingService) replayPostProcess(
 		return err
 	}
 	if live == 0 || p.KnowledgeID != op.ScopeID || p.TenantID != op.TenantID {
-		return db.Where("claim_epoch = ?", op.ClaimEpoch).Delete(&op).Error
+		return db.Where("claim_epoch = ? AND op = ?", op.ClaimEpoch, op.Op).Delete(&op).Error
 	}
-	if op.Op == "await_images" {
-		return nil
+	if deliveryID == "" {
+		return inspectErr
 	}
 	if op.TaskType == types.TypeImageMultimodal {
-		return dispatchImage(h.task, &op)
+		return enqueueImage(h.task, &op, deliveryID)
 	}
-	return dispatchPostProcess(h.task, &op)
+	return enqueuePostProcess(h.task, &op, deliveryID)
 }
