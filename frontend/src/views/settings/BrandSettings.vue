@@ -45,7 +45,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { defaults, defaultLogo, defaultIcon, loadBrand, saveBrand, type ImageKey } from '@/branding'
 import { prepareImage } from '@/brand-image'
 const fields: {key:ImageKey;label:string;hint:string}[] = [
-  { key:'logo', label:'系统 Logo', hint:'PNG、JPG 或静态 SVG，建议透明背景，最大 2 MB' },
+  { key:'logo', label:'系统 Logo', hint:'用于登录页左上角和浅色导航栏。支持 PNG、JPG 或静态 SVG，建议透明背景，最大 2 MB' },
   { key:'logo_dark', label:'深色模式 Logo（可选）', hint:'留空时沿用系统 Logo，支持相同格式' },
   { key:'favicon', label:'浏览器图标', hint:'正方形 PNG 或 ICO，建议 64 × 64 像素，最大 2 MB' }
 ]

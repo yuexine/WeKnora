@@ -1,5 +1,6 @@
 <template>
-  <div class="login-layout">
+  <div class="login-layout" :class="{ 'default-login': !$slots.scene }">
+    <slot name="scene" :languages="languageOptions" :current="currentLangOption" :select="selectLanguage">
     <div class="animated-bg">
       <div class="knowledge-node node-1">
         <svg class="node-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -172,6 +173,8 @@
       </div>
     </div>
 
+    </slot>
+
     <!-- Right Form Section -->
     <div class="form-section">
       <div class="form-panel">
@@ -193,21 +196,25 @@
             {{ inviteLookupError }}
           </div>
           <div class="form-header">
-            <h2 class="form-title">{{ $t('auth.login') }}</h2>
-            <p class="form-welcome">{{ $t('auth.subtitle') }}</p>
-            <p v-if="registrationEnabled" class="form-hint">{{ $t('auth.loginHint') }}</p>
+            <slot name="loginHeading">
+              <h2 class="form-title">{{ $t('auth.login') }}</h2>
+              <p class="form-welcome">{{ $t('auth.subtitle') }}</p>
+              <p v-if="registrationEnabled" class="form-hint">{{ $t('auth.loginHint') }}</p>
+            </slot>
           </div>
 
           <div class="form-content">
             <t-form ref="formRef" :data="formData" :rules="formRules" @submit="handleLogin" layout="vertical"
               label-align="top">
               <t-form-item :label="$t('auth.email')" name="email">
-                <t-input v-model="formData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
+                <t-input v-model="formData.email" :prefix-icon="$slots.emailIcon" :aria-label="$t('auth.email')"
+                  :placeholder="$t('auth.emailPlaceholder')" type="text"
                   autocomplete="email" size="large" :disabled="loading" />
               </t-form-item>
 
               <t-form-item :label="$t('auth.password')" name="password">
-                <t-input v-model="formData.password" :placeholder="$t('auth.passwordPlaceholder')" type="password"
+                <t-input v-model="formData.password" :prefix-icon="$slots.passwordIcon" :aria-label="$t('auth.password')"
+                  :placeholder="$t('auth.passwordPlaceholder')" type="password"
                   autocomplete="current-password" size="large" :disabled="loading" @enter="handleLogin" />
               </t-form-item>
 
@@ -1825,10 +1832,8 @@ onMounted(async () => {
 </style>
 
 <style lang="less">
-html[theme-mode="dark"] {
-  .login-layout {
-    background: linear-gradient(225deg, #011a14 0%, #032e22 15%, #043a2c 25%, #05503d 38%, #046647 50%, #038a56 65%, #049b60 78%, #06a06a 90%, #07b074 100%);
-  }
+html[theme-mode="dark"] .login-layout.default-login {
+  background: linear-gradient(225deg, #011a14 0%, #032e22 15%, #043a2c 25%, #05503d 38%, #046647 50%, #038a56 65%, #049b60 78%, #06a06a 90%, #07b074 100%);
 
   .knowledge-node {
     background: rgba(255, 255, 255, 0.1);

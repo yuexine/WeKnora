@@ -19,6 +19,9 @@ const LITE_LAST_PATH_KEY = 'weknora_lite_last_path'
 // Rendering Settings.vue here would mount a second, independent copy.
 const SettingsRouteOutlet = defineComponent({ name: 'SettingsRouteOutlet', render: () => null })
 
+// Both entry points must mount the same auth flow (including invite links).
+const loginPage = () => import('../views/auth/BusinessLogin.vue')
+
 function isLiteEdition(authStore: ReturnType<typeof useAuthStore>) {
   return authStore.isLiteMode || localStorage.getItem('weknora_lite_mode') === 'true'
 }
@@ -52,7 +55,7 @@ const router = createRouter({
     {
       path: "/login",
       name: "login",
-      component: () => import("../views/auth/Login.vue"),
+      component: loginPage,
       meta: { requiresAuth: false, requiresInit: false }
     },
     // Embed chat is a separate entry (embed.html + embed-main.ts), not this SPA.
@@ -64,7 +67,7 @@ const router = createRouter({
       // to switch into invite-register flow. Avoids a parallel page
       // that would duplicate the OIDC / language-switch / styling
       // surface for one extra field.
-      component: () => import("../views/auth/Login.vue"),
+      component: loginPage,
       meta: { requiresAuth: false, requiresInit: false }
     },
     {

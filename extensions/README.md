@@ -11,8 +11,17 @@
 | 模型与文档 | [输入组件](../frontend/src/components/Input-field.vue) 和 [知识库编辑器](../frontend/src/views/knowledge/KnowledgeBaseEditorModal.vue) | 优先选用工作空间和助手配置，允许用户重新选择。按编译参数为新建文档库启用图像、OCR 和语音识别 |
 | 模型调度 | [router](router/) | 区分交互与后台请求，自动选择三个推理通道，控制并发并对明确的限流响应退避 |
 | Office | [前端](../frontend/src/office/) 和 [沙箱模块](office/wkoffice.py) | 直接下载当前回答的 Word 文件，明确要求生成文件时切到智能推理，沙箱可生成 DOCX、XLSX、PPTX、PDF |
+| 登录页 | [BusinessLogin.vue](../frontend/src/views/auth/BusinessLogin.vue) | 极简商务风，沿用官方登录与邀请注册表单，浅色页头使用系统 Logo |
 | 品牌设置 | [branding](branding/) | 管理员设置系统名称、图标和不同主题的标志。独立服务验证权限和图片格式 |
 | 空间继承 | [workspaces](workspaces/README.md) | 审核模板后一次性初始化，创建本空间的助手、工具和沙箱引用，可选分发独立 PPT 技能副本 |
+
+## 登录页维护
+
+[路由](../frontend/src/router/index.ts)中的 `loginPage` 同时用于 `/login` 与 `/register`。新版通过 [Login.vue](../frontend/src/views/auth/Login.vue) 的插槽提供背景、语言选择器、标题与输入框图标。继续在原组件维护校验、身份认证、注册策略、OIDC、邀请和会话跳转。要恢复原界面，将 `loginPage` 的动态导入改回 `../views/auth/Login.vue` 后重新构建前端即可。
+
+管理员可在「品牌设置」更换「系统 Logo」。默认登录页使用浅色背景，登录前始终取浅色标志，工作空间仍按用户选择显示对应标志。纸张图随前端打包，金色边缘光效遵循系统的减少动态效果偏好。
+
+合并上游时请保留上述插槽，并核对 [浏览器回归测试](../frontend/src/views/auth/BusinessLogin.browser.test.mjs)。按现有前端浏览器测试约定，运行 `npm test` 前可将 `BROWSERSKILL_TEST_CHROMIUM` 设为本机 Chrome 可执行文件路径，`BROWSERSKILL_TEST_PLAYWRIGHT` 设为 Playwright 模块入口的绝对路径，启用可选浏览器测试。
 
 ## 本地验证
 
