@@ -372,6 +372,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: 'ユーザごとの所有ワークスペース数の上限',
+          document_mineru: '新しい文書ナレッジベースで MinerU を使用',
+          chat_pdf_mineru: '新規ワークスペースのチャット PDF に MinerU を使用',
+          wiki_synthesis_model: 'Wiki の既定の合成モデル',
           kb_quota_enabled: 'ユーザーごとのナレッジベース数を制限',
           max_kbs_per_user: 'ユーザーごとのナレッジベース上限',
           self_service_creation_enabled: 'ユーザによるワークスペース作成を許可',
@@ -406,6 +409,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: 'スーパーユーザ以外がセルフサービスで所有できるワークスペース数の上限です。ワークスペース作成のたびに参照され、保存後すぐに反映されます。0を指定すると組み込みのデフォルト値10が使われ、負の値を指定すると上限が無効になります（公開環境では非推奨）。',
+          document_mineru: '事前に MinerU を設定してください。PDF、PNG、JPG、JPEG の未設定の規則を補います。',
+          chat_pdf_mineru: '新しいエージェントはワークスペースの PDF 規則を継承します。',
+          wiki_synthesis_model: '初回有効化時に使う一意の組み込みチャットモデル名。空欄なら要約モデルを使います。',
           kb_quota_enabled: '全ワークスペースの合計で、所有者と管理者も対象です。システム管理者と API キーは対象外です。',
           max_kbs_per_user: '新規作成と複製が対象です。一時的なものと他の人から共有されたものは除きます。削除すると枠が空き、上限を下げても既存のデータは残ります。',
           self_service_creation_enabled: 'スーパーユーザ以外が自分でワークスペースを作成できるかどうかです。無効にすると、一般ユーザは招待によって既存のワークスペースに参加することしかできません。ワークスペース横断のスーパーユーザは対象外です。すぐに反映されます。',

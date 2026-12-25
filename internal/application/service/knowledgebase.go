@@ -46,6 +46,7 @@ const kbDeleteTaskMaxRetry = 3
 
 // knowledgeBaseService implements the knowledge base service interface
 type knowledgeBaseService struct {
+	settings        interfaces.SystemSettingService
 	repo            interfaces.KnowledgeBaseRepository
 	kgRepo          interfaces.KnowledgeRepository
 	chunkRepo       interfaces.ChunkRepository
@@ -91,6 +92,7 @@ func NewKnowledgeBaseService(repo interfaces.KnowledgeBaseRepository,
 	audit interfaces.AuditLogService,
 	resourceCatalog interfaces.ResourceCatalog,
 	wikiRepo interfaces.WikiPageRepository,
+	settings interfaces.SystemSettingService,
 ) interfaces.KnowledgeBaseService {
 	return &knowledgeBaseService{
 		repo:            repo,
@@ -114,6 +116,7 @@ func NewKnowledgeBaseService(repo interfaces.KnowledgeBaseRepository,
 		audit:           audit,
 		resourceCatalog: resourceCatalog,
 		wikiRepo:        wikiRepo,
+		settings:        settings,
 	}
 }
 
@@ -163,6 +166,7 @@ func (s *knowledgeBaseService) CreateKnowledgeBase(ctx context.Context,
 		kb.CreatorID = uid
 	}
 	kb.EnsureDefaults()
+	s.applyCreationDefaults(ctx, kb, true)
 	applyTenantDefaultStorageProvider(ctx, kb)
 	if err := s.applyAndValidateStorageBackend(ctx, kb); err != nil {
 		return nil, err
@@ -684,7 +688,11 @@ func (s *knowledgeBaseService) UpdateKnowledgeBase(ctx context.Context,
 			if !config.IndexingStrategy.HasAnyIndexing() {
 				return nil, errors.New("at least one indexing strategy must be enabled")
 			}
+			wasWiki := kb.IndexingStrategy.WikiEnabled
 			kb.IndexingStrategy = *config.IndexingStrategy
+			if !wasWiki && kb.IndexingStrategy.WikiEnabled {
+				s.applyCreationDefaults(ctx, kb, false)
+			}
 			// Ensure WikiConfig exists when wiki indexing is enabled so that
 			// wiki-specific tunables (synthesis model, granularity, …) have a home.
 			if kb.WikiConfig == nil && config.IndexingStrategy.WikiEnabled {

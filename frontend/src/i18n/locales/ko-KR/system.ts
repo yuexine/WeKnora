@@ -338,6 +338,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: '슈퍼유저가 아닌 사용자가 셀프 서비스로 소유할 수 있는 최대 워크스페이스 수입니다. 워크스페이스 생성 시마다 읽으며 저장 즉시 적용됩니다. 0은 내장 기본값 10을 사용하고, 음수는 제한을 완전히 해제합니다(공개 배포에는 권장하지 않음).',
+          document_mineru: '새 문서 지식베이스에 MinerU 사용',
+          chat_pdf_mineru: '새 워크스페이스 채팅 PDF에 MinerU 사용',
+          wiki_synthesis_model: '기본 Wiki 합성 모델',
           kb_quota_enabled: '모든 워크스페이스에서 합산하며 소유자와 관리자도 포함됩니다. 시스템 관리자와 API 키는 제외됩니다.',
           max_kbs_per_user: '신규 생성 및 복제는 포함하고 임시 항목과 다른 사용자가 공유한 항목은 제외합니다. 삭제하면 한도가 복원되며 한도를 낮춰도 기존 항목은 유지됩니다.',
           self_service_creation_enabled: '비슈퍼유저가 공간을 직접 만들 수 있는지 설정합니다. 비활성화하면 일반 사용자는 초대로만 기존 공간에 참여할 수 있으며, 크로스 워크스페이스 슈퍼유저는 계속 만들 수 있습니다.',
@@ -372,6 +375,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: '사용자당 최대 워크스페이스 수',
+          document_mineru: 'MinerU를 먼저 설정하세요. PDF, PNG, JPG, JPEG의 누락된 규칙을 채웁니다.',
+          chat_pdf_mineru: '새 에이전트는 워크스페이스의 PDF 규칙을 상속합니다.',
+          wiki_synthesis_model: '처음 활성화할 때 쓸 고유한 내장 채팅 모델 이름입니다. 비우면 요약 모델을 사용합니다.',
           kb_quota_enabled: '사용자별 지식 베이스 수 제한',
           max_kbs_per_user: '사용자별 최대 지식 베이스 수',
           self_service_creation_enabled: '사용자 공간 직접 생성 허용',

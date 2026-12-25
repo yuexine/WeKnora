@@ -338,6 +338,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: '每个非超管用户通过自助创建可拥有的最大空间数。每次创建空间时实时读取，修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。',
+          document_mineru: '新文档库默认使用 MinerU',
+          chat_pdf_mineru: '新空间聊天 PDF 默认使用 MinerU',
+          wiki_synthesis_model: 'Wiki 默认合成模型',
           kb_quota_enabled: '按账号跨工作空间合计，空间所有者和管理员也受限。系统管理员和 API Key 不受限。',
           max_kbs_per_user: '新建和复制出的知识库均计入，临时库和他人共享的库不计入。删除后释放名额，调低上限不会删除已有库。',
           self_service_creation_enabled: '是否允许非超管用户主动创建空间。关闭后，普通用户只能通过邀请加入已有空间；跨空间超管仍可创建。修改后立即生效。',
@@ -372,6 +375,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: '每用户最大空间数',
+          document_mineru: '仅为未指定引擎的 PDF、PNG、JPG、JPEG 补齐规则。请先配置 MinerU。',
+          chat_pdf_mineru: '新助手继承空间的 PDF 规则，保留其他格式的选择。',
+          wiki_synthesis_model: '填写唯一的内置对话模型名称。首次启用时生效，留空沿用摘要模型。',
           kb_quota_enabled: '限制每人创建的知识库数量',
           max_kbs_per_user: '每人知识库上限',
           self_service_creation_enabled: '允许用户自助创建空间',

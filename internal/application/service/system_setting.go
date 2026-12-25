@@ -195,6 +195,9 @@ var registry = map[string]settingSpec{
 		Description: "每个非超管用户通过自助创建可拥有的最大空间数。每次创建空间时实时读取，" +
 			"修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。",
 	},
+	documentMinerU: {Type: "bool", Default: false, EnvName: "WEKNORA_DOCUMENT_MINERU", Category: "tenant", Description: "新文档库的 PDF、PNG、JPG、JPEG 缺省使用 MinerU。需先配置解析服务。"},
+	chatMinerU:     {Type: "bool", Default: false, EnvName: "WEKNORA_CHAT_PDF_MINERU", Category: "tenant", Description: "新空间聊天 PDF 缺省使用 MinerU，新助手继承空间规则。"},
+	wikiModel:      {Type: "string", Default: "", EnvName: "WEKNORA_WIKI_SYNTHESIS_MODEL", Category: "tenant", Description: "首次开启 Wiki 时使用的内置对话模型名称，留空沿用摘要模型。"},
 	types.KBQuotaEnabledKey: {
 		Type: "bool", Default: true, Category: "tenant",
 		Description: "限制每个账号跨工作空间创建的知识库总数。仅系统管理员豁免。",

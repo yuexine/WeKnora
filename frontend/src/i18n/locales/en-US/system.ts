@@ -372,6 +372,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: 'Max workspaces owned per user',
+          document_mineru: 'MinerU for new document libraries',
+          chat_pdf_mineru: 'MinerU for chat PDFs in new workspaces',
+          wiki_synthesis_model: 'Default Wiki synthesis model',
           kb_quota_enabled: 'Limit knowledge bases per user',
           max_kbs_per_user: 'Maximum knowledge bases per user',
           self_service_creation_enabled: 'Allow self-service workspace creation',
@@ -406,6 +409,9 @@ export default {
         },
         tenant: {
           max_owned_per_user: 'Maximum number of workspaces a non-superuser may own via self-service creation. Read on every workspace creation and takes effect immediately after saving. 0 uses the built-in default of 10; a negative value disables the cap entirely (not recommended on public deployments).',
+          document_mineru: 'Fill missing PDF, PNG, JPG and JPEG rules. Configure MinerU first.',
+          chat_pdf_mineru: 'New agents inherit the workspace PDF rule. Other formats are unchanged.',
+          wiki_synthesis_model: 'Unique built-in chat model name on first enablement. Leave blank to use the summary model.',
           kb_quota_enabled: 'Counts across all workspaces, including those the user owns or administers. System administrators and API keys are exempt.',
           max_kbs_per_user: 'New knowledge bases and copies count. Temporary bases and bases shared by others are excluded. Deleting a base frees a slot. Lowering the limit preserves existing bases.',
           self_service_creation_enabled: 'Whether non-superusers may create workspaces themselves. When disabled, regular users can only join existing workspaces by invitation; cross-workspace superusers remain exempt. Takes effect immediately.',

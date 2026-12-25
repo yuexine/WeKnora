@@ -429,6 +429,10 @@ func (h *SystemHandler) getDocReaderConnInfo() (addr, transport string) {
 	return docparser.RedactDocReaderAddr(addr), transport
 }
 
+func (h *SystemHandler) CreationDefaults(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": service.ResolveCreationDefaults(c.Request.Context(), h.systemSettingSvc)})
+}
+
 // ListParserEngines returns available document parser engines.
 // Merges Go-native static engines with engines discovered from the remote
 // docreader service, so newly added Python engines are auto-discovered.

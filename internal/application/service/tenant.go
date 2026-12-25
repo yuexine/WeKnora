@@ -67,6 +67,13 @@ func (s *tenantService) CreateTenant(ctx context.Context, tenant *types.Tenant) 
 	}
 
 	logger.Info(ctx, "Saving tenant information to database")
+	if s.settings != nil && s.settings.GetBool(ctx, chatMinerU, "WEKNORA_CHAT_PDF_MINERU", false) {
+		if tenant.ParserEngineConfig == nil {
+			tenant.ParserEngineConfig = &types.ParserEngineConfig{}
+		}
+		c := tenant.ParserEngineConfig
+		c.ChatParserEngineRules = fillParser(c.ChatParserEngineRules, "mineru", "pdf")
+	}
 	if err := s.repo.CreateTenant(ctx, tenant); err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"tenant_name": tenant.Name,

@@ -1297,3 +1297,7 @@ export function steerConfigSkill(configId: string, skillId: string, payload: {
 }) {
   return post(`/api/v1/sandbox-configs/${configId}/skills/${skillId}/guidance`, payload)
 }
+
+export function getCreationDefaults(): Promise<{data: {mineru: boolean, wiki_model: string}}> {
+  return get('/api/v1/system/creation-defaults')
+}

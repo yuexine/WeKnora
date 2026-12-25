@@ -618,6 +618,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import KbCreateContextualGuide from '@/components/KbCreateContextualGuide.vue'
+import { getCreationDefaults } from '@/api/system'
 import { KB_EDITOR_FOCUS_SECTION_EVENT, markContextualGuideDone } from '@/config/contextualGuides'
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
 import { useModalShell } from '@/composables/useModalShell'
@@ -748,6 +749,8 @@ onBeforeUnmount(() => {
 const saving = ref(false)
 const loading = ref(false)
 const allModels = ref<any[]>([])
+let wikiDefaultId = ''
+let ingestSettings: Record<string, number> = {}
 const hasFiles = ref(false)
 // AI-generated knowledge-base description (edit mode only). Kept outside
 // formData because it is never submitted: the backend owns it.
@@ -1112,6 +1115,10 @@ const loadKBData = async (
     }
 
     const kb = kbInfo.data
+    for (const key of ['ingest_batch_size', 'ingest_max_inflight', 'ingest_map_parallel', 'ingest_reduce_parallel']) {
+      const value = (kb.wiki_config as any)?.[key]
+      if (typeof value === 'number') ingestSettings[key] = value
+    }
     hasFiles.value = (filesResult as any)?.total > 0
     generatedProfile.value = (kb as any).generated_profile || null
     kbCreatorId.value = (kb as any).creator_id || ''
@@ -1318,6 +1325,9 @@ const toggleWikiIndexing = () => {
   if (!formData.value) return
   if (isIndexingLocked.value) return
   formData.value.indexingStrategy.wikiEnabled = !formData.value.indexingStrategy.wikiEnabled
+  if (formData.value.indexingStrategy.wikiEnabled && !formData.value.modelConfig.wikiSynthesisModelId) {
+    formData.value.modelConfig.wikiSynthesisModelId = wikiDefaultId
+  }
 }
 
 const handleChunkingConfigUpdate = (config: any) => {
@@ -1350,7 +1360,7 @@ watch(isWikiOnlyStrategy, (wikiOnly) => {
 
 const handleParserEngineRulesUpdate = (rules: any[]) => {
   if (formData.value) {
-    formData.value.chunkingConfig.parserEngineRules = rules?.length ? rules : undefined
+    formData.value.chunkingConfig.parserEngineRules = rules ?? []
   }
 }
 
@@ -1569,7 +1579,7 @@ const buildSubmitData = () => {
       token_limit: formData.value.chunkingConfig.tokenLimit ?? 0,
       languages: formData.value.chunkingConfig.languages ?? [],
       table_metadata_instructions: formData.value.chunkingConfig.tableMetadataInstructions || '',
-      ...(formData.value.chunkingConfig.parserEngineRules?.length
+      ...(formData.value.chunkingConfig.parserEngineRules !== undefined
         ? { parser_engine_rules: formData.value.chunkingConfig.parserEngineRules }
         : {})
     },
@@ -1683,6 +1693,7 @@ const buildSubmitData = () => {
   // wiki_config only holds wiki-specific tunables.
   if (formData.value.type !== 'faq') {
     data.wiki_config = {
+      ...ingestSettings,
       auto_generate: formData.value.wikiConfig?.autoGenerate ?? true,
       synthesis_model_id: formData.value.modelConfig?.wikiSynthesisModelId || '',
       max_pages_per_ingest: formData.value.wikiConfig?.maxPagesPerIngest || 0,
@@ -1789,6 +1800,7 @@ const doSubmit = async () => {
       }
       if (formData.value.wikiConfig && formData.value.type !== 'faq') {
         updateConfig.wiki_config = {
+          ...ingestSettings,
           auto_generate: formData.value.wikiConfig.autoGenerate ?? true,
           synthesis_model_id: formData.value.modelConfig?.wikiSynthesisModelId || '',
           max_pages_per_ingest: formData.value.wikiConfig.maxPagesPerIngest || 0,
@@ -1973,10 +1985,17 @@ watch(() => props.visible, async (newVal) => {
     }
     
     // 加载模型列表与空间默认存储引擎（创建 KB 时即使用，不依赖是否打开「存储引擎」Tab）
-    await Promise.all([loadAllModels(), loadTenantDefaultStorageProvider()])
+    const [defaults] = await Promise.all([
+      getCreationDefaults().then(r => r.data).catch(() => undefined),
+      loadAllModels(), loadTenantDefaultStorageProvider()
+    ])
 
     if (generation !== kbEditorLoadGeneration || !props.visible) return
     
+    ingestSettings = {}
+    const matches = allModels.value.filter(m => m.is_builtin && m.status === 'active'
+      && m.name === defaults?.wiki_model && m.type === 'KnowledgeQA')
+    wikiDefaultId = matches.length === 1 ? matches[0].id : ''
     // 根据模式加载数据
     if (props.mode === 'edit' && targetKbId) {
       await loadKBData(targetKbId, generation)
@@ -1992,9 +2011,13 @@ watch(() => props.visible, async (newVal) => {
           && formData.value.multimodalConfig.vllmModelId) {
         formData.value.multimodalConfig.enabled = true
         formData.value.multimodalConfig.descriptionLanguage = 'Chinese'
-        formData.value.chunkingConfig.parserEngineRules = [{ file_types: ['pdf'], engine: 'paddleocr_vl' }]
+        if (!defaults?.mineru) formData.value.chunkingConfig.parserEngineRules = [{ file_types: ['pdf'], engine: 'paddleocr_vl' }]
         onPipelineChange(IMAGE_PIPELINE_SMARTOCR)
         formData.value.imagePipelineParams = { 'smartocr.ocr_on_unobserved': true }
+      }
+      if (props.mode === 'create' && !props.kbId && formData.value.type === 'document'
+          && defaults?.mineru) {
+        formData.value.chunkingConfig.parserEngineRules = [{ file_types: ['pdf', 'png', 'jpg', 'jpeg'], engine: 'mineru' }]
       }
       if (props.mode === 'create' && !props.kbId && formData.value.type === 'document'
           && import.meta.env.VITE_DEFAULT_DOCUMENT_ASR === 'true'

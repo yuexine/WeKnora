@@ -87,6 +87,10 @@ func (s *customAgentService) CreateAgent(ctx context.Context, agent *types.Custo
 		return nil, ErrInvalidTenantID
 	}
 	agent.TenantID = tenantID
+	if t, ok := types.TenantInfoFromContext(ctx); ok && t != nil && t.ID == tenantID && t.ParserEngineConfig != nil {
+		engine, _ := parserFor(t.ParserEngineConfig.ChatParserEngineRules, "pdf")
+		agent.Config.ChatParserEngineRules = fillParser(agent.Config.ChatParserEngineRules, engine, "pdf")
+	}
 
 	// Record the creator. Mirrors KnowledgeBase.CreatorID — needed by
 	// RBAC's RequireOwnershipOrRole so Contributors can edit their own
