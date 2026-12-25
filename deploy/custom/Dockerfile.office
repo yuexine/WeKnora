@@ -1,0 +1,12 @@
+# Build with the repository root as context. Supply an offline Python sandbox
+# base with Office dependencies, LibreOffice, poppler and Chinese fonts.
+ARG OFFICE_BASE
+FROM ${OFFICE_BASE} AS office
+COPY --chmod=0644 extensions/office/wkoffice.py /opt/weknora-office/wkoffice.py
+ENV PYTHONPATH=/opt/weknora-office PIP_NO_INDEX=1 UV_OFFLINE=1
+RUN python -B -c 'from wkoffice import deliver; import pptx, docx, reportlab' && fc-match :lang=zh && command -v pdftoppm && command -v libreoffice
+
+FROM office AS analysis
+ENV OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 MPLBACKEND=Agg MPLCONFIGDIR=/tmp/mpl
+RUN --mount=type=bind,from=wheels,target=/mnt/wheels --mount=type=bind,source=deploy/custom/requirements.lock,target=/mnt/requirements.lock python -m pip install --no-index --no-cache-dir --no-compile --require-hashes --no-deps --find-links=/mnt/wheels -r /mnt/requirements.lock && python -m pip check
+RUN python -IB -c 'import pathlib,matplotlib as m,shutil; d=pathlib.Path(m.get_data_path());f=next(pathlib.Path("/usr/local/share/fonts").rglob("wqy-zenhei.ttc"));shutil.copy(f,d/"fonts/ttf"/f.name);(d/"matplotlibrc").open("a").write("\nfont.family: sans-serif\nfont.sans-serif: WenQuanYi Zen Hei,DejaVu Sans\naxes.unicode_minus: False\n")'

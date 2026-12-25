@@ -1,0 +1,17 @@
+services:
+  frontend:
+    depends_on:
+      brand-api: {condition: service_started}
+    volumes:
+      - ./deploy/custom/branding.conf:/etc/nginx/weknora.d/branding.conf:ro
+  brand-api:
+    networks: [WeKnora-network]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.python, args: {MODULE: branding}}
+    command: [uvicorn, app:api, --host, 0.0.0.0, --port, "8765", --no-access-log]
+    env_file: ["${WK_PRIVATE_DIR:?set WK_PRIVATE_DIR}/branding.env"]
+    volumes:
+      - ${WK_PRIVATE_DIR}/branding:/data/files/branding
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped

@@ -1,0 +1,8 @@
+[Unit]
+Description=Schedule WeKnora skills
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=90s
+Unit=weknora-custom@skills.service
+[Install]
+WantedBy=timers.target

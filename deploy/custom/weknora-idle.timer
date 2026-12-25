@@ -1,0 +1,8 @@
+[Unit]
+Description=Schedule WeKnora idle
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=90s
+Unit=weknora-custom@idle.service
+[Install]
+WantedBy=timers.target

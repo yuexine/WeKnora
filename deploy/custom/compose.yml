@@ -1,0 +1,138 @@
+# Overlay for docker-compose.yml. Paths are relative to the repository root.
+x-common: &common
+  networks: [WeKnora-network]
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+x-models: &models
+  WK_MODEL_QWEN: ${WK_MODEL_QWEN:-qwen}
+  WK_MODEL_GLM: ${WK_MODEL_GLM:-glm}
+  WK_MODEL_DEEPSEEK: ${WK_MODEL_DEEPSEEK:-deepseek}
+x-settings: &settings
+  MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-50}
+  WK_GATEWAY_URL: ${WK_GATEWAY_URL:-}
+  WK_RESULT_MB: ${WK_RESULT_MB:-128}
+  WEKNORA_PADDLEOCR_VL_TIMEOUT: ${WEKNORA_PADDLEOCR_VL_TIMEOUT:-1000s}
+  WK_OCR_WIRE_MB: ${WK_OCR_WIRE_MB:-64}
+  WK_OCR_LARGE_SLOTS: ${WK_OCR_LARGE_SLOTS:-1}
+services:
+  app:
+    environment:
+      WEKNORA_DOCUMENT_MINERU: ${WEKNORA_DOCUMENT_MINERU:-false}
+      WEKNORA_CHAT_PDF_MINERU: ${WEKNORA_CHAT_PDF_MINERU:-false}
+      WEKNORA_WIKI_SYNTHESIS_MODEL: ${WEKNORA_WIKI_SYNTHESIS_MODEL:-}
+  wk-mineru:
+    <<: *common
+    profiles: [parsers]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.go, args: {MODULE: document-parser, TARGET: mineru}}
+    environment:
+      <<: *settings
+      WEKNORA_MINERU_TIMEOUT: ${WEKNORA_MINERU_TIMEOUT:-1000s}
+      WK_MINERU_QUEUE: ${WK_MINERU_QUEUE:-18}
+      WK_MINERU_WORKERS: ${WK_MINERU_WORKERS:-2}
+      WK_MINERU_HOST: wk-mineru:8876
+      WK_MINERU_SCHEMA: ${WK_MINERU_SCHEMA:-wk_mineru}
+      WK_MINERU_TOKEN_PREFIX: ${WK_MINERU_TOKEN_PREFIX:-wkm_}
+    volumes:
+      - ${WK_PRIVATE_DIR:?set WK_PRIVATE_DIR}/mineru:/auth:ro
+      - ${WK_PRIVATE_DIR}/spool/mineru:/spool
+    healthcheck: {test: [CMD, /service, check]}
+  wk-paddle:
+    <<: *common
+    profiles: [parsers]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.go, args: {MODULE: document-parser, TARGET: paddle}}
+    environment:
+      <<: [*settings, *models]
+      CREDENTIALS_DIRECTORY: /auth
+      OCR_ROLE: gateway
+      WK_OCR_MODEL: ${WK_OCR_MODEL:-paddleocr-vl}
+    volumes:
+      - ${WK_PRIVATE_DIR}/paddle:/auth:ro
+      - ${WK_PRIVATE_DIR}/spool/paddle:/spool
+  wk-pdf:
+    <<: *common
+    profiles: [parsers]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.python, args: {MODULE: document-parser}}
+    environment: *settings
+    command: [python, batches.py]
+  vision-queue:
+    <<: *common
+    profiles: [inference]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.go, args: {MODULE: router, TARGET: vision-queue}}
+    environment:
+      <<: *models
+      WK_GATEWAY_URL: ${WK_GATEWAY_URL:-}
+      WKQ_HEADER_TIMEOUT: ${WKQ_HEADER_TIMEOUT:-150s}
+      WKQ_QUEUE_TIMEOUT: ${WKQ_QUEUE_TIMEOUT:-100s}
+      WKQ_MAX_CONCURRENCY: ${WKQ_MAX_CONCURRENCY:-4}
+    volumes:
+      - ${WK_PRIVATE_DIR}/ca.crt:/gateway-ca.crt:ro
+    healthcheck: {test: [CMD, /service, health]}
+  router:
+    <<: *common
+    profiles: [inference]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.go, args: {MODULE: router, TARGET: router}}
+    environment:
+      <<: *models
+      WK_GATEWAY_URL: ${WK_GATEWAY_URL:-}
+      WK_TEXT_NON_VISION_LIMIT: ${WK_TEXT_NON_VISION_LIMIT:-7}
+      WK_TEXT_QWEN_LIMIT: ${WK_TEXT_QWEN_LIMIT:-1}
+      WK_TEXT_HEADER_TIMEOUT: ${WK_TEXT_HEADER_TIMEOUT:-20m}
+      WK_TEXT_WRITE_TIMEOUT: ${WK_TEXT_WRITE_TIMEOUT:-30m}
+      WK_TEXT_QUEUE_TIMEOUT: ${WK_TEXT_QUEUE_TIMEOUT:-100s}
+      WK_TEXT_GLM_LIMIT: ${WK_TEXT_GLM_LIMIT:-3}
+      WK_TEXT_DEEPSEEK_LIMIT: ${WK_TEXT_DEEPSEEK_LIMIT:-5}
+      WK_TEXT_YIELD_SECONDS: ${WK_TEXT_YIELD_SECONDS:-3}
+    volumes:
+      - ${WK_PRIVATE_DIR}/ca.crt:/gateway-ca.crt:ro
+      - ${WK_PRIVATE_DIR}/demand:/run/wk-demand:ro
+    healthcheck: {test: [CMD, /service, health]}
+  interactive:
+    <<: *common
+    profiles: [inference]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.go, args: {MODULE: router, TARGET: interactive}}
+    environment: *models
+  dispatch:
+    <<: *common
+    profiles: [inference]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.go, args: {MODULE: router, TARGET: dispatch}}
+    environment: *models
+  retrieval:
+    <<: *common
+    profiles: [retrieval]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.python, args: {MODULE: retrieval}}
+    environment:
+      WK_GATEWAY_URL: ${WK_GATEWAY_URL:-}
+      WK_TOKENIZER_SHA256: ${WK_TOKENIZER_SHA256:-}
+      WK_EMBED_MODEL: ${WK_EMBED_MODEL:-embedding}
+      WK_ALT_EMBED_MODEL: ${WK_ALT_EMBED_MODEL:-embedding-alt}
+      WK_RANK_MODEL: ${WK_RANK_MODEL:-rerank}
+      WK_ASR_MODEL: ${WK_ASR_MODEL:-asr}
+      WK_ALIGN_MODEL: ${WK_ALIGN_MODEL:-asr-aligned}
+      WK_EMBED_CAP: ${WK_EMBED_CAP:-4095}
+      WK_EMBED_DIM: ${WK_EMBED_DIM:-1024}
+      WK_PENDING: ${WK_PENDING:-10}
+      WK_ASR_SECONDS: ${WK_ASR_SECONDS:-1190}
+      WK_RETRIEVAL_SECONDS: ${WK_RETRIEVAL_SECONDS:-135}
+      WK_RETRIEVAL_SLOTS: ${WK_RETRIEVAL_SLOTS:-2}
+      WK_RETRIEVAL_WAIT_SECONDS: ${WK_RETRIEVAL_WAIT_SECONDS:-24}
+    tmpfs: [/tmp]
+    volumes:
+      - ${WK_PRIVATE_DIR}/retrieval:/auth:ro
+      - ${WK_PRIVATE_DIR}/tokenizer.json.gz:/models/tokenizer.json.gz:ro
+      - ${WK_PRIVATE_DIR}/demand:/run/wk-demand
+    command: [python, bridge.py]
+  github-reader:
+    <<: *common
+    profiles: [reader]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.python, args: {MODULE: retrieval, REQUIREMENTS: none}}
+    command: [python, github_reader.py]
+  bge:
+    <<: *common
+    profiles: [bge]
+    build: {context: ., dockerfile: deploy/custom/Dockerfile.python, args: {MODULE: retrieval, REQUIREMENTS: vector-requirements.txt}}
+    volumes:
+      - ${WK_PRIVATE_DIR}/models:/models:ro
+    env_file: ["${WK_PRIVATE_DIR}/bge.env"]
+    command: [python, vector.py]

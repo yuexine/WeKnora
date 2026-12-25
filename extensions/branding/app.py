@@ -24,7 +24,7 @@ def db():
     return psycopg.connect(
         host=os.environ["PGHOST"],
         user="wk_brand_api",
-        dbname="weknora",
+        dbname=os.getenv("PGDATABASE", "weknora"),
         password=os.environ["WK_BRAND_DB"],
         connect_timeout=3,
         options="-c statement_timeout=4000 -c lock_timeout=2000",
@@ -69,7 +69,9 @@ def admin(token):
     if not re.fullmatch(r"Bearer [A-Za-z0-9_.-]{16,8192}", token):
         raise HTTPException(401)
     for route in ("/api/v1/auth/me", "/api/v1/system/admin/settings-summary"):
-        conn = http.client.HTTPConnection("app", 8080, timeout=5)
+        conn = http.client.HTTPConnection(
+            os.getenv("APP_HOST", "app"), int(os.getenv("APP_PORT", "8080")), timeout=5
+        )
         try:
             conn.request(
                 "GET",

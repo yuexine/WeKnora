@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+ARG MODULE
+ARG REQUIREMENTS=requirements.txt
+WORKDIR /service
+COPY extensions/$MODULE/ ./
+RUN if [ -f "$REQUIREMENTS" ]; then pip install --no-cache-dir -r "$REQUIREMENTS"; fi
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 65532:65532

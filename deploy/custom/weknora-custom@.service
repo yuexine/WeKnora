@@ -1,0 +1,11 @@
+[Unit]
+Description=WeKnora maintenance %i
+After=docker.service
+[Service]
+Type=oneshot
+User=weknora
+EnvironmentFile=/etc/weknora/maintenance.env
+WorkingDirectory=/opt/weknora
+ExecStart=/bin/bash deploy/custom/run.sh %i
+UMask=0077
+NoNewPrivileges=true

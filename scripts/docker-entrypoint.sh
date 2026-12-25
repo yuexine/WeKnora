@@ -65,7 +65,9 @@ main() {
     local dir
     for dir in "${MOUNT_DIRS[@]}"; do
         if [ -d "$dir" ]; then
-            chown -R appuser:appuser "$dir" 2>/dev/null || true
+            # The optional brand service owns this subtree, which can be read-only.
+            find "$dir" -xdev -path /data/files/branding -prune -o \
+                -exec chown -h appuser:appuser {} + 2>/dev/null || true
         fi
     done
 

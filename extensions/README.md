@@ -4,6 +4,8 @@
 
 定制功能按模块维护，`main` 留给上游同步。仓库只保存源码、依赖声明和合成测试。部署使用的模型地址、证书、凭据、模板、用户数据、技能包和镜像均由运行环境单独管理。
 
+新增组件的配置、网关协议、升级检查和演练命令见[定制部署说明](../deploy/custom/README.md)。新建默认值使用「系统设置」，解析代理、调度、检索、品牌和运维工具可单独启用。
+
 ## 代码位置
 
 | 模块 | 入口 | 主要行为 |
@@ -16,7 +18,7 @@
 | Office | [前端](../frontend/src/office/) 和 [沙箱模块](office/wkoffice.py) | 直接下载当前回答的 Word 文件，明确要求生成文件时切到智能推理，沙箱可生成 DOCX、XLSX、PPTX、PDF |
 | 登录页 | [BusinessLogin.vue](../frontend/src/views/auth/BusinessLogin.vue) | 极简商务风，沿用官方登录与邀请注册表单，浅色页头使用系统 Logo |
 | 品牌设置 | [branding](branding/) | 管理员设置系统名称、图标和不同主题的标志。独立服务验证权限和图片格式 |
-| 空间继承 | [workspaces](workspaces/README.md) | 审核模板后一次性初始化，创建本空间的助手、工具和沙箱引用，可选分发独立 PPT 技能副本 |
+| 空间继承 | [workspaces](workspaces/README.md) | 审核模板后一次性初始化，创建本空间的助手、工具和沙箱引用，可选分发多种独立技能副本，按授权初始化搜索服务 |
 
 ## 登录页维护
 

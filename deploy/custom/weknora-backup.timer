@@ -1,0 +1,8 @@
+[Unit]
+Description=Schedule WeKnora backup
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=weknora-custom@backup.service
+[Install]
+WantedBy=timers.target
