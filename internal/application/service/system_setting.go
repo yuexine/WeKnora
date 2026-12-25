@@ -195,6 +195,14 @@ var registry = map[string]settingSpec{
 		Description: "每个非超管用户通过自助创建可拥有的最大空间数。每次创建空间时实时读取，" +
 			"修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。",
 	},
+	types.KBQuotaEnabledKey: {
+		Type: "bool", Default: true, Category: "tenant",
+		Description: "限制每个账号跨工作空间创建的知识库总数。仅系统管理员豁免。",
+	},
+	types.KBQuotaLimitKey: {
+		Type: "int", Default: types.DefaultKBQuota, Category: "tenant",
+		Description: "所有工作空间合计的知识库上限。临时库和已删除的库不计入，调低上限会保留已有库。",
+	},
 	"tenant.self_service_creation_enabled": {
 		Type:     "bool",
 		EnvName:  "WEKNORA_TENANT_SELF_SERVICE_CREATION_ENABLED",
@@ -1415,6 +1423,11 @@ func encodeForType(declared string, rawValue any) (types.JSON, error) {
 //     400 body verbatim).
 func validateRegistryEntry(key string, rawValue any) error {
 	switch key {
+	case types.KBQuotaLimitKey:
+		n, err := coerceToPositiveInt64(rawValue)
+		if err != nil || n < 1 {
+			return errors.New("knowledge base limit must be a positive integer")
+		}
 	case "asynq.core_concurrency", "asynq.postprocess_concurrency",
 		"asynq.enrichment_concurrency", "asynq.maintenance_concurrency",
 		"asynq.shared_concurrency", "asynq.wiki_concurrency":

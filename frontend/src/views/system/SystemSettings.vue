@@ -390,6 +390,8 @@ const SETTINGS_SECTION_KEYS: Record<Exclude<SettingsSection, 'other' | 'users'>,
     'auth.default_tenant_mode',
     'tenant.self_service_creation_enabled',
     'tenant.max_owned_per_user',
+    'tenant.kb_quota_enabled',
+    'tenant.max_kbs_per_user',
   ],
   tenant: [
     'tenant.default_storage_quota_gb',
@@ -626,6 +628,7 @@ function placeholderFor(item: SystemSettingItem): string {
 }
 
 function minimumFor(item: SystemSettingItem): number {
+  if (item.key === 'tenant.max_kbs_per_user') return 1
   if (item.key.startsWith('asynq.') && item.key.endsWith('_concurrency')) return 1
   return 0
 }

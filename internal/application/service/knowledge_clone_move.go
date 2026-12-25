@@ -570,6 +570,11 @@ func (s *knowledgeService) ProcessKBClone(ctx context.Context, t *asynq.Task) er
 	// Get source and target knowledge bases
 	srcKB, dstKB, err := s.kbService.CopyKnowledgeBase(ctx, payload.SourceID, payload.TargetID)
 	if err != nil {
+		message := "Clone preflight failed"
+		if appErr, ok := werrors.IsAppError(err); ok && appErr.Code == repository.ErrKBQuotaExceeded {
+			message = appErr.Message
+			err = fmt.Errorf("%s: %w", message, asynq.SkipRetry)
+		}
 		retry, maxRetry := taskRetryState(ctx)
 		status := types.KBCloneStatusProcessing
 		if retry >= maxRetry || errors.Is(err, asynq.SkipRetry) {
@@ -583,7 +588,7 @@ func (s *knowledgeService) ProcessKBClone(ctx context.Context, t *asynq.Task) er
 				TargetID:  payload.TargetID,
 				Status:    status,
 				Error:     err.Error(),
-				Message:   "Clone preflight failed",
+				Message:   message,
 				UpdatedAt: time.Now().Unix(),
 			},
 		)

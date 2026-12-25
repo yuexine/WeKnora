@@ -338,6 +338,8 @@ export default {
         },
         tenant: {
           max_owned_per_user: '每个非超管用户通过自助创建可拥有的最大空间数。每次创建空间时实时读取，修改后立即生效。0 表示使用内置默认值 10；负数表示完全关闭限制（不建议在公开部署使用）。',
+          kb_quota_enabled: '按账号跨工作空间合计，空间所有者和管理员也受限。系统管理员和 API Key 不受限。',
+          max_kbs_per_user: '新建和复制出的知识库均计入，临时库和他人共享的库不计入。删除后释放名额，调低上限不会删除已有库。',
           self_service_creation_enabled: '是否允许非超管用户主动创建空间。关闭后，普通用户只能通过邀请加入已有空间；跨空间超管仍可创建。修改后立即生效。',
           default_storage_quota_gb: '新建空间时默认分配的存储配额（GB），包含向量、原文、文本、索引等。仅在创建时读取，修改后只对之后新建的空间生效，不会回写已存在的空间。0 或负数表示使用内置默认值 10GB。',
           default_storage_quota_mb: '包括注册自动创建的个人空间。正数优先于 GB 设置；0 或负数沿用 GB 设置。每个设置按数据库、环境变量、内置默认值的顺序读取，仅影响之后新建的空间。',
@@ -370,6 +372,8 @@ export default {
         },
         tenant: {
           max_owned_per_user: '每用户最大空间数',
+          kb_quota_enabled: '限制每人创建的知识库数量',
+          max_kbs_per_user: '每人知识库上限',
           self_service_creation_enabled: '允许用户自助创建空间',
           default_storage_quota_gb: '新空间默认存储配额 (GB)',
           default_storage_quota_mb: '新空间默认存储配额 (MB)',

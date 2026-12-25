@@ -495,6 +495,11 @@ func (h *KnowledgeBaseHandler) CreateKnowledgeBase(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("Invalid request parameters").WithDetails(err.Error()))
 		return
 	}
+	// The public form always creates a live, permanent KB. Only internal
+	// services may allocate temporary stores or supply a trusted creator.
+	req.CreatorID = ""
+	req.IsTemporary = false
+	req.DeletedAt.Valid = false
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
 		_ = c.Error(apperrors.NewBadRequestError("name cannot be empty"))
