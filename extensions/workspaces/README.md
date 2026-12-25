@@ -1,6 +1,6 @@
 # 工作空间模板
 
-适用于 WeKnora v0.9.1 和 PostgreSQL。该扩展需要数据库对象创建权限，部署前请备份并在隔离库运行 `./test.sh`。脚本使用本机 Docker CLI 和 Python 3.11 以上版本。无需把 Docker 套接字交给聊天助手。
+适用于 WeKnora v0.9.3 定制分支和 PostgreSQL。该扩展需要数据库对象创建权限，部署前请备份并在隔离库运行 `./test.sh`。脚本使用本机 Docker CLI 和 Python 3.11 以上版本。无需把 Docker 套接字交给聊天助手。
 
 ## 安装边界
 

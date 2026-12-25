@@ -1,12 +1,15 @@
 # WeKnora 定制版维护指南
 
-本分支 `custom/v0.9.1` 基于 Tencent/WeKnora 官方 [v0.9.1](https://github.com/Tencent/WeKnora/tree/v0.9.1)，对应提交 `71c32af9273482e0dad013d0e3bea2f4d719516c`。已合并 [腾讯主分支 291ca9f](https://github.com/Tencent/WeKnora/commit/291ca9f57b02317636063ce4cb7bcaf701b6af20) 的未发布更新。参见[更新内容与验证记录](upstream-2026-12-22.md)。定制功能按模块维护，`main` 留给上游同步。仓库只保存源码、依赖声明和合成测试。部署使用的模型地址、证书、凭据、模板、用户数据、技能包和镜像均由运行环境单独管理。
+本分支 `custom/v0.9.3` 从 [custom/v0.9.1 的 cc957f1bc](https://github.com/yuexine/WeKnora/commit/cc957f1bc971db6f59bdf72bb05a93057b8c934f) 创建，已合并 [腾讯主分支 97f5362a8](https://github.com/Tencent/WeKnora/commit/97f5362a8b4ab3fa6dbe0856c5fd9cce91311b05)。该提交包含 [v0.9.3](https://github.com/Tencent/WeKnora/tree/v0.9.3) 及标签之后的文档解析并发控制。历史基线见[上一轮合并记录](upstream-2026-12-22.md)。
+
+定制功能按模块维护，`main` 留给上游同步。仓库只保存源码、依赖声明和合成测试。部署使用的模型地址、证书、凭据、模板、用户数据、技能包和镜像均由运行环境单独管理。
 
 ## 代码位置
 
 | 模块 | 入口 | 主要行为 |
 | --- | --- | --- |
 | Wiki | [任务时间预算](../internal/types/wiki_timeout.go) | Wiki 单次摄取默认 6 小时，默认认领期 6.5 小时，身份锁和删除标记至少保留 7 小时。已入队任务和独立的最终处理时限不变 |
+| 图片及文档发布 | [任务恢复](../internal/application/service/knowledge_publication.go) | 恢复时核对同一持久化操作的在途投递，避免因租约到期重复入队 |
 | 对话表格 | [表格修复](../frontend/src/utils/repairChatTables.ts) | 仅修正可确定列数的 Markdown 分隔行，覆盖流式输出、历史对话和导出。保留原始消息、代码块和有歧义的数据行 |
 | 模型与文档 | [输入组件](../frontend/src/components/Input-field.vue) 和 [知识库编辑器](../frontend/src/views/knowledge/KnowledgeBaseEditorModal.vue) | 优先选用工作空间和助手配置，允许用户重新选择。按编译参数为新建文档库启用图像、OCR 和语音识别 |
 | 模型调度 | [router](router/) | 区分交互与后台请求，自动选择三个推理通道，控制并发并对明确的限流响应退避 |
@@ -63,6 +66,8 @@ Office 测试使用临时目录。如果默认字体不存在，设定 `WKOFFICE
 
 ## 升级和回退
 
+- 官方 `docparse.max_concurrency` 默认为 4，按解析引擎及服务端点限制并发。已有外部解析队列时，应按实际容量核对各层上限。等待应用层名额会消耗父任务时间，单次解析调用的计时从取得名额后开始。
+- 官方数据分析助手使用 `query_table`。旧配置中的 `data_analysis` 在注册工具时映射到新工具，原 `database_query` 已移除。升级前请核对自定义助手的工具列表和提示词。
 - 保留 `origin` 指向个人 fork，`upstream` 指向腾讯官方仓库。拉取上游标签后在新分支准备升级，保留当前可回退的版本。
 - 检查表格渲染、文档表单、Wiki 任务超时、数据库列和工具接口的上游变化。按模块移植仍有必要的提交，复测再合并。避免直接向上游同步分支强推。
 - 公开分支不会自动部署。升级前另行备份数据库和当前镜像版本。在隔离环境验证后再安排切换。回退应用时还应核对数据库触发器、外部进程和前端资源的兼容性。

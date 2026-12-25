@@ -1,4 +1,4 @@
-**定制维护分支 · v0.9.1 已合并 2026-12-22 的官方 main** [功能清单、配置及升级指南](extensions/README.md)
+**定制维护分支 · v0.9.3 已合并官方 main 至 97f5362a8** [功能清单、配置及升级指南](extensions/README.md)
 
 <p align="center">
   <a href="https://weknora.weixin.qq.com">

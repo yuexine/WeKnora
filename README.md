@@ -1,4 +1,4 @@
-**Custom branch · v0.9.1 + upstream main (2026-12-22)** [Customization and maintenance guide (中文)](extensions/README.md)
+**Custom branch · v0.9.3 + upstream main (97f5362a8)** [Customization and maintenance guide (中文)](extensions/README.md)
 
 <p align="center">
   <a href="https://weknora.weixin.qq.com">
