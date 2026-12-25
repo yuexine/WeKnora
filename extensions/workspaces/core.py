@@ -99,7 +99,16 @@ def lock():
     return f
 
 
-HASH = os.environ.get("WK_SKILL_SHA256", "")
+legacy = os.environ.get("WK_SKILL_SHA256", "")
+skills = json.loads(os.getenv("WK_SKILLS_JSON", "{}"))
+assert isinstance(skills, dict) and len(skills) <= 16 and not (legacy and skills)
+if legacy:
+    skills = {"guizang-ppt-skill": legacy}
+for name, digest in skills.items():
+    assert re.fullmatch("[a-z0-9][a-z0-9_-]{0,63}", name) and re.fullmatch(
+        "[a-f0-9]{64}", digest
+    )
+HASH = sha(json.dumps(skills, sort_keys=True).encode()) if skills else ""
 
 
 def check_worker():
@@ -110,8 +119,7 @@ def check_worker():
     assert read(vault / "seed.json")["source_id"] == source_id
 
 
-skill = "guizang-ppt-skill"
-root = "/opt/weknora/tenant/skills/" + skill
+root = "/opt/weknora/tenant/skills"
 
 
 def boxid(image):

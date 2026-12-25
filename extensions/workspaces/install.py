@@ -1,9 +1,24 @@
 """Prepare a reviewable private preset. Apply once to new spaces and explicit empty targets."""
 
 import argparse
+import os
 from urllib.parse import urlsplit
 
-from core import HASH, base, grab, j, lock, re, read, save, sha, source_id, sql, vault
+from core import (
+    skills,
+    HASH,
+    base,
+    grab,
+    j,
+    lock,
+    re,
+    read,
+    save,
+    sha,
+    source_id,
+    sql,
+    vault,
+)
 
 
 def public_origin(url):
@@ -31,7 +46,7 @@ def template():
     boxes = grab(
         f"select id,name,description,config from tenant_sandbox_configs where tenant_id={source_id} and deleted_at is null and cordoned_at is null order by id"
     )
-    assert len(boxes) == 3
+    assert len(boxes) > 0
     for box in boxes:
         cfg = box["config"]
         cfg.pop("skill_image", None)
@@ -43,8 +58,11 @@ def template():
         assert set(cfg) <= set(
             "sandbox_type docker allocation_mode default_timeout_sec terminal_idle_disconnect_sec".split()
         )
+    baidu_id = os.getenv("WK_BAIDU_PROVIDER_ID", "")
+    if baidu_id:
+        assert re.fullmatch("[A-Za-z0-9_-]{1,64}", baidu_id)
     (web,) = grab(
-        f"select id,name,description,parameters from web_search_providers where tenant_id={source_id} and is_default and provider='searxng' and deleted_at is null"
+        f"select id,name,description,parameters from web_search_providers where tenant_id={source_id} and provider='searxng' and deleted_at is null"
     )
     assert set(web["parameters"]) == {"base_url"}
     public_origin(web["parameters"]["base_url"])
@@ -57,14 +75,16 @@ def template():
     assert set(reader["advanced_config"]) <= set(
         "timeout retry_count retry_delay".split()
     )
+    names = os.getenv("WK_AGENT_NAMES", "知识研究助手,Python 代码助手").split(",")
+    assert names and all(re.fullmatch(r"[\w -]{1,64}", name) for name in names)
+    selected = ",".join("'" + name + "'" for name in names)
     agents = grab(f"""select id,name,description,avatar,config,is_builtin,runnable_by_viewer from custom_agents
        where tenant_id={source_id} and deleted_at is null and
        ((is_builtin and id in ('builtin-quick-answer','builtin-smart-reasoning','builtin-wiki-researcher','builtin-data-analyst','builtin-skill-installer'))
-       or (not is_builtin and name in ('知识研究助手','Python 代码助手'))) order by id""")
-    assert len(agents) == 7 and {a["name"] for a in agents if not a["is_builtin"]} == {
-        "知识研究助手",
-        "Python 代码助手",
-    }
+       or (not is_builtin and name in ({selected}))) order by id""")
+    assert len(agents) == 5 + len(names) and {
+        a["name"] for a in agents if not a["is_builtin"]
+    } == set(names)
     for a in agents:
         c = a["config"]
         assert not any(
@@ -86,6 +106,7 @@ def template():
         assert (
             not c.get("web_search_provider_id")
             or c["web_search_provider_id"] == web["id"]
+            or c["web_search_provider_id"] == baidu_id
         )
         assert not re.search(
             r"(?i)(sk-[\da-z_-]{18,}|resource://|Bearer [\da-z]|password=|/home/|/data/files/|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})",
@@ -101,10 +122,12 @@ def template():
         defaults=defaults,
         parser=parser,
         web=web,
+        baidu_id=baidu_id,
         reader=reader,
         boxes=boxes,
         agents=agents,
         skill_hash=HASH or None,
+        skills=skills,
     )
 
 
@@ -133,11 +156,13 @@ def main():
     targets = set(args.target)
     assert source_id not in targets and all(t > 0 for t in targets)
     if HASH:
-        assert (
-            read(vault / "audit.json")["sha"] == HASH
-            and sha((vault / "bundle.zip").read_bytes()) == HASH
+        assert read(vault / "audit.json")["sha"] == HASH and all(
+            sha((vault / (name + ".zip")).read_bytes()) == digest
+            for name, digest in skills.items()
         )
-        assert len(read(vault / "images.json")) == 3
+        assert set(read(vault / "images.json")) == {
+            b["config"]["docker"]["image"] for b in seed["boxes"]
+        }
     statements = [
         (base / "init.sql").read_text(),
         "insert into wk_defaults.seed values(1," + j(seed) + ");",
