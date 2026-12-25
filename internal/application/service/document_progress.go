@@ -66,6 +66,7 @@ type DocumentProgress struct {
 	CanStart          bool                    `json:"can_start"`
 	Stages            []DocumentStageProgress `json:"stages" gorm:"-"`
 	UpdatedAt         time.Time               `json:"updated_at"`
+	WikiComplete      bool                    `json:"-" gorm:"->"`
 	wikiEnabled       bool
 }
 
@@ -131,6 +132,21 @@ func (s *DocumentProgressService) currentWikiFailureSQL() string {
 	)`
 }
 
+// A resumed plan can finish without opening another postprocess.wiki span.
+// Use the durable completion for both filtering and display, but never let
+// a previous run mask a later failure or an active operation.
+func (s *DocumentProgressService) wikiCompletedResultSQL() string {
+	return `EXISTS(SELECT 1 FROM wiki_ingest_results r
+		WHERE r.knowledge_id=k.id AND r.tenant_id=k.tenant_id AND r.knowledge_base_id=k.knowledge_base_id
+		AND r.source_attempt=` + documentAttemptSQL + ` AND r.status='completed'
+		AND NOT EXISTS(SELECT 1 FROM knowledge_processing_spans newer
+			WHERE newer.knowledge_id=k.id AND newer.attempt=r.source_attempt AND newer.name='postprocess.wiki'
+			AND newer.status IN ('failed','running')
+			AND COALESCE(newer.finished_at,newer.updated_at)>r.updated_at)
+		AND NOT EXISTS(SELECT 1 FROM task_dead_letters d WHERE ` + s.currentWikiFailureSQL() + `
+			AND d.failed_at>r.updated_at))`
+}
+
 func (s *DocumentProgressService) wikiAutoGenerateSQL() string {
 	enabled := "COALESCE(CAST(" + s.jsonText("kb.indexing_strategy", "wiki_enabled") +
 		" AS TEXT), 'false') IN ('true','1')"
@@ -157,9 +173,9 @@ func (s *DocumentProgressService) query(ctx context.Context, f DocumentProgressF
 	wikiSpan := `s.knowledge_id=k.id AND s.attempt=` + documentAttemptSQL + ` AND s.name='postprocess.wiki'
 		AND s.id=(SELECT MAX(w.id) FROM knowledge_processing_spans w
 		WHERE w.knowledge_id=k.id AND w.attempt=s.attempt AND w.name='postprocess.wiki')`
-	done := `EXISTS(SELECT 1 FROM knowledge_processing_spans s WHERE ` + wikiSpan + ` AND s.status IN ('done','skipped')
+	done := `(` + s.wikiCompletedResultSQL() + ` OR EXISTS(SELECT 1 FROM knowledge_processing_spans s WHERE ` + wikiSpan + ` AND s.status IN ('done','skipped')
 		AND NOT EXISTS(SELECT 1 FROM task_dead_letters d WHERE ` + s.currentWikiFailureSQL() + `
-		AND d.failed_at>COALESCE(s.finished_at,s.updated_at)))`
+		AND d.failed_at>COALESCE(s.finished_at,s.updated_at))))`
 	failed := `EXISTS(SELECT 1 FROM knowledge_processing_spans s WHERE ` + wikiSpan + ` AND s.status='failed') OR
 		EXISTS(SELECT 1 FROM task_dead_letters d WHERE ` + s.currentWikiFailureSQL() + `)`
 	q := s.db.WithContext(ctx).Table("knowledges k").
@@ -231,6 +247,7 @@ func (s *DocumentProgressService) list(
 	selectSQL := `k.id,k.tenant_id,k.knowledge_base_id,kb.name AS knowledge_base_name,
 		COALESCE(NULLIF(k.title,''),k.file_name) AS title,k.parse_status,k.updated_at,
  ` + documentAttemptSQL + ` AS attempt,
+		` + s.wikiCompletedResultSQL() + ` AS wiki_complete,
 		(SELECT COUNT(*) FROM task_dead_letters d WHERE ` + documentFailureSQL() + `) AS failure_count`
 	if err := q.Select(selectSQL).Order("k.created_at DESC,k.id DESC").
 		Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Scan(&result.Documents).Error; err != nil {
@@ -317,6 +334,11 @@ func (s *DocumentProgressService) list(
 	for _, row := range failed {
 		if d := byID[row.ID]; d.wikiEnabled {
 			d.WikiStatus = "failed"
+		}
+	}
+	for _, d := range byID {
+		if d.wikiEnabled && d.WikiComplete {
+			d.WikiStatus = "completed"
 		}
 	}
 	var pending []struct {
