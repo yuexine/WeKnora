@@ -45,11 +45,12 @@ type waiter struct {
 	interactive bool
 }
 type gate struct {
-	mu          sync.Mutex
-	active      bool
-	wait        []*waiter
-	consecutive int
-	n, bytes    int
+	mu             sync.Mutex
+	inFlight, peak int
+	ctrl           adaptive
+	wait           []*waiter
+	consecutive    int
+	n, bytes       int
 	stats
 }
 
@@ -66,14 +67,8 @@ func (g *gate) reserve(n int) bool {
 }
 func (g *gate) free(n int) { g.mu.Lock(); g.n--; g.bytes -= n; g.mu.Unlock() }
 
-// One slot for all Qwen requests from this app. Prefer streams between pages,
-// allowing an older batch request to proceed after at most three streams.
+// Caller holds mu. Prefer streams, but serve a batch after three streams.
 func (g *gate) next() {
-	if len(g.wait) == 0 {
-		g.active = false
-		g.consecutive = 0
-		return
-	}
 	idx := 0
 	for i, w := range g.wait {
 		if w.interactive == (g.consecutive < 3) {
@@ -88,22 +83,50 @@ func (g *gate) next() {
 	} else {
 		g.consecutive = 0
 	}
+	g.inFlight++
+	g.peak = max(g.peak, g.inFlight)
 	close(w.ready)
 }
-func (g *gate) leave() { g.mu.Lock(); g.next(); g.mu.Unlock() }
+
+func (g *gate) schedule(now time.Time) {
+	a := &g.ctrl
+	if g.inFlight == 0 && len(g.wait) == 0 {
+		g.consecutive = 0
+	}
+	if len(g.wait) > 0 && g.inFlight >= a.target && a.maximum > 1 && a.target < min(a.maximum, a.allowance) &&
+		!a.lastOK.IsZero() && now.Sub(a.lastOK) <= staleAfter && !now.Before(a.nextRise) &&
+		(a.target == 1 || a.successes >= 4) {
+		a.target++
+		a.increases++
+		a.nextRise = now.Add(rampInterval)
+		a.successes = 0
+		a.signal = "demand"
+	}
+	for len(g.wait) > 0 && g.inFlight < a.limit(now) {
+		g.next()
+	}
+}
+func (g *gate) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.inFlight--
+	g.schedule(time.Now())
+}
 func (g *gate) enter(ctx context.Context, interactive bool) error {
 	g.mu.Lock()
 	if ctx.Err() != nil {
 		g.mu.Unlock()
 		return ctx.Err()
 	}
-	if !g.active {
-		g.active = true
-		g.mu.Unlock()
-		return nil
-	}
 	w := &waiter{make(chan struct{}), interactive}
 	g.wait = append(g.wait, w)
+	g.schedule(time.Now())
+	select {
+	case <-w.ready:
+		g.mu.Unlock()
+		return nil
+	default:
+	}
 	g.queued.Add(1)
 	if int64(len(g.wait)) > g.high.Load() {
 		g.high.Store(int64(len(g.wait)))
@@ -121,15 +144,28 @@ func (g *gate) enter(ctx context.Context, interactive bool) error {
 				return ctx.Err()
 			}
 		}
-		// Cancellation raced with a grant. Give the token to the next caller.
-		g.next()
+		g.inFlight-- // cancellation raced a grant
+		g.schedule(time.Now())
 		return ctx.Err()
 	}
 }
 func (g *gate) snapshot() map[string]any {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return map[string]any{"version": 1, "active": g.active, "waiting": len(g.wait), "outstanding": g.n, "high_water": g.high.Load(), "admitted": g.admitted.Load(), "queued": g.queued.Load(), "expired": g.expired.Load(), "retries": g.retried.Load(), "recovered": g.recovered.Load(), "upstream_429": g.limited.Load(), "overloaded": g.rejected.Load(), "canceled": g.canceled.Load(), "ok": g.ok.Load(), "other_errors": g.failed.Load(), "streamed": g.streamed.Load()}
+	now := time.Now()
+	a := &g.ctrl
+	return map[string]any{
+		"version": 1, "active": g.inFlight > 0, "waiting": len(g.wait), "outstanding": g.n,
+		"adaptive": a.maximum > 0, "inflight": g.inFlight, "peak": g.peak,
+		"limit": a.limit(now), "max_parallel": max(1, a.maximum), "target": a.target,
+		"quota_fresh": !a.lastOK.IsZero() && now.Sub(a.lastOK) <= staleAfter,
+		"probes":      a.probes, "probe_errors": a.probeErrors, "increases": a.increases, "decreases": a.decreases,
+		"last_signal": a.signal, "quota_ceiling": a.allowance,
+		"high_water": g.high.Load(), "admitted": g.admitted.Load(), "queued": g.queued.Load(),
+		"expired": g.expired.Load(), "retries": g.retried.Load(), "recovered": g.recovered.Load(),
+		"upstream_429": g.limited.Load(), "overloaded": g.rejected.Load(), "canceled": g.canceled.Load(),
+		"ok": g.ok.Load(), "other_errors": g.failed.Load(), "streamed": g.streamed.Load(),
+	}
 }
 func delay(value string, i int, now time.Time) time.Duration {
 	d := time.Second << i
@@ -170,7 +206,13 @@ func (t retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 			t.g.retried.Add(1)
 		}
+		begin := time.Now()
 		resp, err := t.base.RoundTrip(next)
+		if err == nil {
+			t.g.feedback(resp.StatusCode, time.Since(begin))
+		} else if req.Context().Err() == nil {
+			t.g.feedback(0, 0)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -226,8 +268,10 @@ func reject(w http.ResponseWriter, n int) {
 
 type service struct {
 	*gate
-	proxy        *httputil.ReverseProxy
-	queueTimeout time.Duration
+	proxy          *httputil.ReverseProxy
+	queueTimeout   time.Duration
+	quotaURL       string
+	quotaTransport http.RoundTripper
 }
 
 func newService(endpoint string, tr http.RoundTripper, backoff func(string, int, time.Time) time.Duration) *service {
@@ -270,7 +314,7 @@ func newService(endpoint string, tr http.RoundTripper, backoff func(string, int,
 			}
 		},
 	}
-	return &service{g, p, 100 * time.Second}
+	return &service{gate: g, proxy: p, queueTimeout: config.Duration("WKQ_QUEUE_TIMEOUT", 100*time.Second), quotaURL: endpoint + "/v1/gateway/quota", quotaTransport: tr}
 }
 func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -334,6 +378,11 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(w, 400)
 		return
 	}
+	if s.ctrl.maximum > 0 {
+		monitorCtx, stop := context.WithCancel(r.Context())
+		defer stop()
+		go s.monitor(monitorCtx, r.Header.Get("Authorization"))
+	}
 	ctx, done := context.WithTimeout(r.Context(), s.queueTimeout)
 	err = s.enter(ctx, meta.Stream)
 	done()
@@ -383,8 +432,14 @@ func main() {
 		log.Fatal("CA unavailable")
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		MaxIdleConnsPerHost: 2, IdleConnTimeout: 45 * time.Second, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 150 * time.Second, DisableCompression: true}
-	server := http.Server{Addr: ":8787", Handler: newService(target, tr, delay), ReadHeaderTimeout: 6 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, WriteTimeout: 30 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+		MaxIdleConnsPerHost: 6, IdleConnTimeout: 45 * time.Second, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: config.Duration("WKQ_HEADER_TIMEOUT", 150*time.Second), DisableCompression: true}
+	cap, err := configuredMax()
+	if err != nil {
+		log.Fatal(err)
+	}
+	svc := newService(target, tr, delay)
+	svc.enable(cap)
+	server := http.Server{Addr: ":8787", Handler: svc, ReadHeaderTimeout: 6 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, WriteTimeout: 30 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	finished := make(chan struct{})

@@ -54,7 +54,7 @@ func TestSingleSlot(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if n.Load() != 12 || s.queued.Load() == 0 || s.n != 0 || s.active {
+	if n.Load() != 12 || s.queued.Load() == 0 || s.n != 0 || s.inFlight != 0 {
 		t.Fatal(s.snapshot())
 	}
 	t.Log(s.snapshot())
@@ -138,7 +138,7 @@ func TestAbortBackoff(t *testing.T) {
 	s := backend(t, func(w http.ResponseWriter, r *http.Request) { n.Add(1); w.WriteHeader(429); fmt.Fprint(w, busy) })
 	s.proxy.Transport = retryTransport{s.proxy.Transport.(retryTransport).base, s.gate, func(string, int, time.Time) time.Duration { cancel(); return time.Second }}
 	run(s, batch, ctx)
-	if n.Load() != 1 || s.active || s.n != 0 {
+	if n.Load() != 1 || s.inFlight != 0 || s.n != 0 {
 		t.Fatal(s.snapshot())
 	}
 }

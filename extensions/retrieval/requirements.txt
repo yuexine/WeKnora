@@ -1,0 +1,2 @@
+aiohttp>=3.12,<4
+tokenizers>=0.21,<1

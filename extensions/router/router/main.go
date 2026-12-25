@@ -53,9 +53,11 @@ var names = [3]string{model, config.Value("WK_MODEL_GLM", "glm"), config.Value("
 
 // Reserve a slot for the serial Qwen/OCR lane, even when that lane is
 // entered directly. GLM and DeepSeek may borrow capacity from one another.
-const maxNonQwen = 7
+var maxNonQwen = config.Limit("WK_TEXT_NON_VISION_LIMIT", 7)
 
-var limits = [3]int{1, 3, 5}
+var headerTimeout = config.Duration("WK_TEXT_HEADER_TIMEOUT", 20*time.Minute)
+var shortYield = time.Duration(config.Limit("WK_TEXT_YIELD_SECONDS", 3)) * time.Second
+var limits = [3]int{config.Limit("WK_TEXT_QWEN_LIMIT", 1), config.Limit("WK_TEXT_GLM_LIMIT", 3), config.Limit("WK_TEXT_DEEPSEEK_LIMIT", 5)}
 
 func (g *gate) available(i int) bool {
 	return g.in[i] < limits[i] && (i == qwen || g.in[glm]+g.in[deep] < maxNonQwen)
@@ -78,12 +80,17 @@ type job struct {
 	selected                     int
 	ready                        chan struct{}
 	start                        time.Time
+	deferred                     time.Time
 }
 type binding struct {
 	idx  int
 	when time.Time
 }
 type gate struct {
+	shortDemand func() bool
+	wake        *time.Timer
+	delayed     uint64
+
 	qbusy    atomic.Bool
 	qbacklog atomic.Int64
 
@@ -205,12 +212,50 @@ func (g *gate) candidate(a *job) int {
 	}
 	return -1
 }
+
+// A local file carries only a heartbeat. Its mount is read-only here.
+// Failed or stale signals preserve the original scheduling policy.
+func demandAt(file string, now time.Time) bool {
+	st, err := os.Stat(file)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	age := now.Sub(st.ModTime())
+	return age >= 0 && age < 1500*time.Millisecond
+}
+
+// The retrieval worker signals only when the entire key is at its
+// last free permit or above. Its gateway snapshot includes Qwen4 requests
+// sent outside this router. No reservation at ordinary load.
+func (g *gate) yieldToShort(w *job, now time.Time) bool {
+	if w.stream || g.shortDemand == nil || !g.shortDemand() {
+		return false
+	}
+	if w.deferred.IsZero() {
+		w.deferred = now
+		g.delayed++
+	}
+	// Bound the extra deferral independently for each eligible job.
+	if now.Sub(w.deferred) >= shortYield {
+		return false
+	}
+	if g.wake == nil {
+		g.wake = time.AfterFunc(80*time.Millisecond, func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.wake = nil
+			g.schedule()
+		})
+	}
+	return true
+}
+
 func (g *gate) schedule() {
 	for len(g.wait) > 0 {
 		pick, chosen := -1, -1
 		for pos, w := range g.wait {
 			i := g.candidate(w)
-			if i < 0 {
+			if i < 0 || g.yieldToShort(w, time.Now()) {
 				continue
 			}
 			if pick < 0 {
@@ -324,7 +369,7 @@ func (g *gate) cool(i int) {
 func (g *gate) snapshot() map[string]any {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return map[string]any{"version": 2, "non_qwen_limit": maxNonQwen, "header_timeout_sec": 1200, "qbusy": g.qbusy.Load(), "deferred_to_text": g.qbacklog.Load(), "models": names, "limits": limits, "active": g.in[0] + g.in[1] + g.in[2], "lanes": g.in, "peak": g.peak, "peak_total": g.highActive, "requests": g.requests, "auto": g.automated, "media": g.vision, "failures": g.errors, "waiting": len(g.wait), "high_water": g.waitingMax, "outstanding": g.n, "wait_us": g.waitUS, "wait_max_us": g.waitMaxUS, "queued": g.queued.Load(), "admitted": g.admitted.Load(), "ok": g.ok.Load(), "expired": g.expired.Load(), "overloaded": g.rejected.Load(), "retries": g.retried.Load(), "recovered": g.recovered.Load(), "upstream_429": g.limited.Load(), "other_errors": g.failed.Load(), "canceled_before_send": g.canceled.Load(), "streamed": g.streamed.Load()}
+	return map[string]any{"version": 2, "short_deferred": g.delayed, "short_demand": g.shortDemand != nil && g.shortDemand(), "non_qwen_limit": maxNonQwen, "header_timeout_sec": int(headerTimeout.Seconds()), "qbusy": g.qbusy.Load(), "deferred_to_text": g.qbacklog.Load(), "models": names, "limits": limits, "active": g.in[0] + g.in[1] + g.in[2], "lanes": g.in, "peak": g.peak, "peak_total": g.highActive, "requests": g.requests, "auto": g.automated, "media": g.vision, "failures": g.errors, "waiting": len(g.wait), "high_water": g.waitingMax, "outstanding": g.n, "wait_us": g.waitUS, "wait_max_us": g.waitMaxUS, "queued": g.queued.Load(), "admitted": g.admitted.Load(), "ok": g.ok.Load(), "expired": g.expired.Load(), "overloaded": g.rejected.Load(), "retries": g.retried.Load(), "recovered": g.recovered.Load(), "upstream_429": g.limited.Load(), "other_errors": g.failed.Load(), "canceled_before_send": g.canceled.Load(), "streamed": g.streamed.Load()}
 }
 
 type selectedKey struct{}
@@ -524,7 +569,7 @@ func newService(endpoint string, tr http.RoundTripper, backoff func(string, int,
 			}
 		},
 	}
-	return &service{g, p, 100 * time.Second}
+	return &service{g, p, config.Duration("WK_TEXT_QUEUE_TIMEOUT", 100*time.Second)}
 }
 func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -671,9 +716,11 @@ func main() {
 		log.Fatal("CA unavailable")
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		MaxIdleConnsPerHost: 10, IdleConnTimeout: 45 * time.Second, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: 20 * time.Minute, DisableCompression: true}
+		MaxIdleConnsPerHost: 10, IdleConnTimeout: 45 * time.Second, TLSHandshakeTimeout: 8 * time.Second, ResponseHeaderTimeout: headerTimeout, DisableCompression: true}
 	svc := newService(target, tr, delay)
-	server := http.Server{Addr: ":8787", Handler: svc, ReadHeaderTimeout: 6 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, WriteTimeout: 30 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	signalPath := config.Value("WK_DEMAND_FILE", "/run/wk-demand")
+	svc.shortDemand = func() bool { return demandAt(signalPath, time.Now()) }
+	server := http.Server{Addr: ":8787", Handler: svc, ReadHeaderTimeout: 6 * time.Second, ReadTimeout: 40 * time.Second, IdleTimeout: 65 * time.Second, WriteTimeout: config.Duration("WK_TEXT_WRITE_TIMEOUT", 30*time.Minute), MaxHeaderBytes: 32 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	go svc.watchQueue(stop, tr)
