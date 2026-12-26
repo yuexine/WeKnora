@@ -16,7 +16,7 @@
 
 ## 装配
 
-用 [custom.env.example](custom.env.example) 对照私有配置。官方 Compose 会读取根目录 .env。使用以下命令检查装配，可追加 `--profile inference`、`--profile retrieval`、`--profile bge`、`--profile reader` 或 `-f deploy/custom/branding.yml`。
+用 [custom.env.example](custom.env.example) 对照私有配置。官方 Compose 会读取根目录 .env。需要品牌服务时，在命令的 `config` 前加 `-f deploy/custom/branding.yml`。
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/custom/compose.yml --profile parsers config --quiet
@@ -27,13 +27,11 @@ docker compose -f docker-compose.yml -f deploy/custom/compose.yml --profile pars
 | 组件 | 私有文件与设置 |
 | --- | --- |
 | parsers | `mineru/{gateway,ca.crt,database}` 分别是网关密钥、CA 和只读转发角色的完整 PostgreSQL DSN。`paddle/{key,ca.crt}` 供 OCR 使用。`spool/{mineru,paddle}` 为可写临时目录。自建解析地址分别为 `http://wk-mineru:8876`、`http://wk-pdf:8881` |
-| inference | `ca.crt` 和空文件 `demand`。按[路由说明](../../extensions/README.md)统一模型名。`WKQ_MAX_CONCURRENCY` 范围 1 至 4。文本通道、队列和响应超时见 compose.yml |
-| retrieval | `retrieval/{gateway,connector,ca.crt}`、`tokenizer.json.gz` 和与 router 共用的可写 `demand`。connector 为独立的 64 位小写十六进制密钥。核对压缩文件的 SHA-256、查询提示词、分词器与上游一致，配置模型别名、维数和上下文预算。入口 `http://retrieval:8794/v1`。同一密钥余量紧张时优先查询和重排 |
-| bge | `bge.env` 指定 LOCAL_MODEL_KEY。`models/` 放置 embed 与 rank 的 .json 分词器和 .onnx 权重。适用兼容的 512 维 BGE 和重排模型，端口 8091 |
-| reader | `http://github-reader:8091/mcp` 读取公开文本。可独立运行 github_route.py，使用预建的专用 WK_ROUTE_FILE，其目录须可写。只使用 DNS 返回并通过 TLS 和内容检查的公共地址。不要指向宿主机的 hosts 文件 |
 | branding | 按[品牌服务说明](../../extensions/README.md)核对角色授权。`branding.env` 配置 PGHOST、PGDATABASE、WK_BRAND_DB。`branding/` 为独立可写目录。升级时复用原资源。使用本分支前端 Nginx include，应用启动跳过品牌目录属主修改 |
 
-网关地址要求 HTTPS，不带路径。检索使用 `/v1/embeddings`、`/v1/rerank`、`/v1/audio/transcriptions` 和 `/v1/gateway/quota`。OCR 小请求使用 `/v1/ocr/layout-parsing`。大文件及 MinerU 需支持 `/v1/tasks` 创建、上传、状态、取消和 `/v1/files/.../content` 结果下载。MinerU 使用进程内队列，单实例运行，切换前先排空任务。
+在 WeKnora 中直接配置网关的 HTTPS API 地址（含 `/v1`），用各端点验证对话、视觉、向量、重排和语音模型。迁移前按模型 ID 检查知识库和记忆索引，避免混用不同模型的向量。助手和空间模板需引用可用的重排模型。
+
+解析服务的 `WK_GATEWAY_URL` 要求 HTTPS 且不带路径。`WK_MODEL_QWEN` 用于 Paddle 并发预算。OCR 小请求使用 `/v1/ocr/layout-parsing`。大文件及 MinerU 需支持 `/v1/tasks` 创建、上传、状态、取消和 `/v1/files/.../content` 结果下载。MinerU 使用进程内队列，单实例运行，切换前先排空任务。
 
 ## 升级检查
 
@@ -52,13 +50,11 @@ docker compose -f docker-compose.yml -f deploy/custom/compose.yml --profile pars
 ## 隔离验证
 
 ```sh
-(cd extensions/router && go test ./...)
 (cd extensions/document-parser && go test ./...)
 (cd extensions/document-parser && MAX_FILE_SIZE_MB=600 RELAY_TEST_LARGE=yes go test -count=1 -run TestStreamLarge ./mineru)
-(cd extensions/retrieval && python3 -B -m unittest discover)
 (cd extensions/document-parser && python3 -B -m unittest discover)
 (cd deploy/custom && python3 -B -m unittest discover)
 sh extensions/workspaces/test.sh
 ```
 
-检索测试需安装其 requirements.txt。空间验证需要本地缓存的 postgres:18-alpine。
+空间验证需要本地缓存的 postgres:18-alpine。

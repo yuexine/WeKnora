@@ -2,14 +2,14 @@ CREATE SCHEMA wk_defaults;
 REVOKE ALL ON SCHEMA wk_defaults FROM PUBLIC;
 CREATE TABLE wk_defaults.seed(revision integer primary key, cfg jsonb not null);
 CREATE TABLE wk_defaults.spaces(
- tenant_id bigint primary key, revision int not null, boxmap jsonb NOT NULL, provider_id text NOT NULL, reader_id text NOT NULL, agent_ids jsonb NOT NULL,
+ tenant_id bigint primary key, revision int not null, boxmap jsonb NOT NULL, provider_id text NOT NULL, agent_ids jsonb NOT NULL,
  provisioned timestamptz NOT NULL DEFAULT now(), skill_state text NOT NULL DEFAULT 'pending', installed timestamptz, bundle_handles jsonb);
 CREATE FUNCTION wk_defaults.provision(tid bigint, memberid text)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
 DECLARE
  pdf text; d jsonb; a jsonb; cfg jsonb; b jsonb; bid text; aid text; oldbox text;
  boxes jsonb := '{}'; agents jsonb := '[]';
- wid text := gen_random_uuid()::text; gid text := gen_random_uuid()::text;
+ wid text := gen_random_uuid()::text;
 BEGIN
  IF tid<=0 THEN RETURN; END IF;
  PERFORM pg_advisory_xact_lock(618117,tid::integer);
@@ -55,8 +55,6 @@ BEGIN
   INSERT INTO web_search_providers(id,tenant_id,name,provider,description,parameters,is_default,created_at,updated_at)
   VALUES(wid,tid,d#>>'{web,name}','searxng',d#>>'{web,description}',d#>'{web,parameters}',true,now(),now());
  END IF;
- INSERT INTO mcp_services(id,tenant_id,name,description,enabled,transport_type,url,advanced_config,is_builtin,usage_instructions,created_at,updated_at)
- VALUES(gid,tid,'GitHub',d#>>'{reader,description}',true,'http-streamable',d#>>'{reader,url}',d#>'{reader,advanced_config}',false,d#>>'{reader,usage_instructions}',now(),now());
  FOR b IN SELECT value FROM jsonb_array_elements(d->'boxes') LOOP
   bid:=gen_random_uuid()::text;
   INSERT INTO tenant_sandbox_configs(id,tenant_id,name,description,sandbox_type,config,created_at,updated_at)
@@ -80,9 +78,8 @@ BEGIN
    cfg:=cfg||jsonb_build_object('sandbox_config_id',boxes->>oldbox);
   END IF;
   IF coalesce(cfg->>'web_search_provider_id','')<>'' THEN cfg:=cfg||jsonb_build_object('web_search_provider_id',wid); END IF;
-  IF jsonb_array_length(coalesce(nullif(cfg->'mcp_services','null'::jsonb),'[]'::jsonb))>0 THEN
-    cfg:=cfg||jsonb_build_object('mcp_services',jsonb_build_array(gid));
-  END IF;
+  -- Never propagate tenant-specific tool bindings from a seed.
+  cfg:=cfg||'{"mcp_selection_mode":"none","mcp_services":[]}'::jsonb;
   INSERT INTO custom_agents(id,name,description,avatar,is_builtin,tenant_id,created_by,config,created_at,updated_at,runnable_by_viewer)
   VALUES(aid,a->>'name',a->>'description',a->>'avatar',(a->>'is_builtin')::boolean,tid,
     CASE WHEN (a->>'is_builtin')::boolean THEN '' ELSE memberid END,cfg,now(),now(),(a->>'runnable_by_viewer')::boolean)
@@ -90,8 +87,8 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'conflict on preset'; END IF;
   agents:=agents||jsonb_build_array(aid);
  END LOOP;
- INSERT INTO wk_defaults.spaces(tenant_id,revision,boxmap,provider_id,reader_id,agent_ids,skill_state)
- VALUES(tid,1,boxes,wid,gid,agents,CASE WHEN d->>'skill_hash' IS NULL THEN 'disabled' ELSE 'pending' END);
+ INSERT INTO wk_defaults.spaces(tenant_id,revision,boxmap,provider_id,agent_ids,skill_state)
+ VALUES(tid,1,boxes,wid,agents,CASE WHEN d->>'skill_hash' IS NULL THEN 'disabled' ELSE 'pending' END);
 END $$;
 CREATE FUNCTION wk_defaults.on_owner()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$

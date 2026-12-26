@@ -38,12 +38,11 @@ INSERT INTO tenants(id) values(2),(3),(4);
 INSERT INTO tenant_members values(1,'source','owner','active'),(2,'existing','owner','active');
 INSERT INTO web_search_providers VALUES('w',1,'web','searxng','','{"base_url":"https://search.example.org"}',true);
 INSERT INTO web_search_providers VALUES('provider',1,'search','baidu','','{"api_key":"enc:v1:fixture","private":"ignore"}',false);
-INSERT INTO mcp_services VALUES('g',1,'GitHub','',true,'http-streamable','https://reader.example.org/mcp','{}',false,'public');
 INSERT INTO tenant_sandbox_configs SELECT 'b'||n,1,'Box','','docker',
  jsonb_build_object('sandbox_type','docker','allocation_mode','session','docker',jsonb_build_object('image','example/template-'||n,'network_mode','none'),'skill_image','do-not-copy')
  FROM generate_series(1,4) n;
 INSERT INTO custom_agents SELECT a,a,'','',a like 'builtin-%',1,'source',
- '{"model_id":"auto","sandbox_config_id":"b1","web_search_provider_id":"w","mcp_services":["g"]}'::jsonb,now(),now(),false
+ '{"model_id":"auto","sandbox_config_id":"b1","web_search_provider_id":"w","mcp_selection_mode":"selected","mcp_services":["source-only"]}'::jsonb,now(),now(),false
  FROM unnest(array['builtin-quick-answer','builtin-smart-reasoning','builtin-wiki-researcher','builtin-data-analyst','builtin-skill-installer','知识研究助手','Python 代码助手']) a;
 SQL
 digest=$(python3 -B install.py prepare | awk '{print $NF}')
@@ -61,12 +60,15 @@ BEGIN
  IF (SELECT count(*) FROM wk_defaults.spaces WHERE skill_state='disabled')<>2
  OR NOT EXISTS(SELECT 1 FROM web_search_providers WHERE tenant_id=2 AND provider='baidu' AND parameters='{"api_key":"enc:v1:fixture"}')
  OR NOT EXISTS(SELECT 1 FROM web_search_providers WHERE tenant_id=3 AND provider='searxng')
+ OR EXISTS(SELECT 1 FROM mcp_services)
+ OR EXISTS(SELECT 1 FROM wk_defaults.seed WHERE cfg::text LIKE '%source-only%')
+ OR EXISTS(SELECT 1 FROM custom_agents WHERE tenant_id<>1 AND
+    (config->>'mcp_selection_mode' IS DISTINCT FROM 'none' OR config->'mcp_services' IS DISTINCT FROM '[]'::jsonb))
  OR (SELECT count(*) FROM tenant_members)<>5
  OR (SELECT default_settings->>'chat_model_id' FROM tenants WHERE id=5)<>'custom'
  OR (SELECT count(*) FROM tenants WHERE id in (2,3) AND default_settings->>'chat_model_id'='auto')<>2
  OR (SELECT count(*) FROM tenant_sandbox_configs WHERE tenant_id<>1 AND NOT config ? 'skill_image')<>8
  OR (SELECT count(*) FROM custom_agents a JOIN tenant_sandbox_configs b ON b.tenant_id=a.tenant_id AND a.config->>'sandbox_config_id'=b.id
-  JOIN mcp_services m ON m.tenant_id=a.tenant_id AND a.config->'mcp_services'->>0=m.id
   JOIN web_search_providers w ON w.tenant_id=a.tenant_id AND a.config->>'web_search_provider_id'=w.id
   WHERE a.tenant_id in (2,3) AND a.deleted_at is null)<>13
  OR EXISTS(SELECT 1 FROM custom_agents WHERE tenant_id=4 OR (tenant_id<>1 AND created_by='source'))

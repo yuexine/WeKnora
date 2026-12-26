@@ -1,3 +1,0 @@
--r requirements.txt
-onnxruntime>=1.20,<2
-numpy>=1.26,<3

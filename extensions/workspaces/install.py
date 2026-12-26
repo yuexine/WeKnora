@@ -66,15 +66,6 @@ def template():
     )
     assert set(web["parameters"]) == {"base_url"}
     public_origin(web["parameters"]["base_url"])
-    (reader,) = (
-        grab(f"""select id,description,url,advanced_config,usage_instructions from mcp_services
-       where tenant_id={source_id} and name='GitHub' and enabled and transport_type='http-streamable'
-       and deleted_at is null and headers is null and auth_config is null and env_vars is null""")
-    )
-    public_origin(reader["url"])
-    assert set(reader["advanced_config"]) <= set(
-        "timeout retry_count retry_delay".split()
-    )
     names = os.getenv("WK_AGENT_NAMES", "知识研究助手,Python 代码助手").split(",")
     assert names and all(re.fullmatch(r"[\w -]{1,64}", name) for name in names)
     selected = ",".join("'" + name + "'" for name in names)
@@ -102,7 +93,8 @@ def template():
         assert not c.get("sandbox_config_id") or c["sandbox_config_id"] in {
             b["id"] for b in boxes
         }
-        assert not c.get("mcp_services") or c["mcp_services"] == [reader["id"]]
+        # Service IDs belong to the source tenant. Only local opt-in can enable tools.
+        c.update(mcp_selection_mode="none", mcp_services=[])
         assert (
             not c.get("web_search_provider_id")
             or c["web_search_provider_id"] == web["id"]
@@ -123,7 +115,6 @@ def template():
         parser=parser,
         web=web,
         baidu_id=baidu_id,
-        reader=reader,
         boxes=boxes,
         agents=agents,
         skill_hash=HASH or None,
