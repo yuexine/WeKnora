@@ -23,7 +23,8 @@ function publish(next: Brand) {
 
 export async function loadBrand() {
   const id = ++sequence
-  const res = await fetch(endpoint, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(6000) })
+  // Same-origin gateways may require a session even for public brand data.
+  const res = await fetch(endpoint, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(6000) })
   if (!res.ok) throw new Error('Brand unavailable')
   const next: Brand = await res.json()
   if (!next.revision || !next.system_name) throw new Error('Invalid response')
