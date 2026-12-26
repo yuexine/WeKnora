@@ -19,7 +19,9 @@
 
 [路由](../frontend/src/router/index.ts)中的 `loginPage` 同时用于 `/login` 与 `/register`。新版通过 [Login.vue](../frontend/src/views/auth/Login.vue) 的插槽提供背景、语言选择器、标题与输入框图标。继续在原组件维护校验、身份认证、注册策略、OIDC、邀请和会话跳转。要恢复原界面，将 `loginPage` 的动态导入改回 `../views/auth/Login.vue` 后重新构建前端即可。
 
-管理员可在「品牌设置」更换「系统 Logo」。默认登录页使用浅色背景，登录前始终取浅色标志，工作空间仍按用户选择显示对应标志。纸张图随前端打包，金色边缘光效遵循系统的减少动态效果偏好。
+管理员可在「品牌设置」更换「系统 Logo」。默认登录页使用浅色背景，登录前始终取浅色标志，工作空间仍按用户选择显示对应标志。
+
+[LoginLake.vue](../frontend/src/views/auth/LoginLake.vue) 在[湖景底图](../frontend/src/assets/img/login-water.webp)上用 [Canvas](../frontend/src/views/auth/loginLakeMotion.ts) 绘制纸舟、倒影和水纹。宽屏时湖景位于表单左侧，窄屏时只占用表单下方的剩余空间。页面转入后台或湖景不可见时暂停绘制。系统开启「减少动态效果」或浏览器不支持动画时，显示[静态插图](../frontend/src/assets/img/login-lake.webp)。两张图片随前端打包。
 
 合并上游时请保留上述插槽，并核对 [浏览器回归测试](../frontend/src/views/auth/BusinessLogin.browser.test.mjs)。按现有前端浏览器测试约定，运行 `npm test` 前可将 `BROWSERSKILL_TEST_CHROMIUM` 设为本机 Chrome 可执行文件路径，`BROWSERSKILL_TEST_PLAYWRIGHT` 设为 Playwright 模块入口的绝对路径，启用可选浏览器测试。
 
